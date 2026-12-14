@@ -147,6 +147,7 @@ pub(crate) fn definitions() -> Vec<Tool> {
 #[derive(Debug)]
 pub(crate) enum HandlerError {
     Validation,
+    ValidationDetails(Value),
     Service(ServiceError),
     Serialization,
 }
@@ -161,22 +162,45 @@ pub(crate) fn parse<T: DeserializeOwned>(value: Value) -> Result<T, HandlerError
     serde_json::from_value(value).map_err(|_| HandlerError::Validation)
 }
 
-pub(crate) fn timestamp(value: &str) -> Result<OffsetDateTime, HandlerError> {
-    domain::parse_timestamp(value).map_err(|_| HandlerError::Validation)
+impl HandlerError {
+    /// Describes a known input field without including its supplied value.
+    fn invalid_field(field: &'static str, reason: impl std::fmt::Display) -> Self {
+        Self::ValidationDetails(json!({"field": field, "reason": reason.to_string()}))
+    }
+}
+
+/// Reports a type mismatch for a required object without echoing any input.
+fn require_object_argument(arguments: &Value, field: &'static str) -> Result<(), HandlerError> {
+    let received_type = match arguments.get(field) {
+        Some(Value::Object(_)) => return Ok(()),
+        Some(Value::String(_)) => "string",
+        Some(Value::Array(_)) => "array",
+        Some(Value::Number(_)) => "number",
+        Some(Value::Bool(_)) => "boolean",
+        Some(Value::Null) => "null",
+        None => "missing",
+    };
+    Err(HandlerError::ValidationDetails(json!({
+        "field": field, "expected_type": "object", "received_type": received_type
+    })))
+}
+
+pub(crate) fn timestamp(field: &'static str, value: &str) -> Result<OffsetDateTime, HandlerError> {
+    domain::parse_timestamp(value).map_err(|error| HandlerError::invalid_field(field, error))
 }
 
 pub(crate) fn trigger(input: super::schemas::TriggerInput) -> Result<Trigger, HandlerError> {
     use super::schemas::TriggerInput;
     Ok(match input {
         TriggerInput::AtTime { at } => Trigger::AtTime {
-            at: timestamp(&at)?,
+            at: timestamp("trigger.at", &at)?,
         },
         TriggerInput::AfterElapsed { after_seconds } => Trigger::AfterElapsed { after_seconds },
         TriggerInput::Interval {
             first_at,
             every_seconds,
         } => Trigger::Interval {
-            first_at: timestamp(&first_at)?,
+            first_at: timestamp("trigger.first_at", &first_at)?,
             every_seconds,
         },
         TriggerInput::NextSession => Trigger::NextSession,
@@ -191,7 +215,10 @@ pub(crate) fn trigger(input: super::schemas::TriggerInput) -> Result<Trigger, Ha
             adapter,
             parameters,
             poll_interval_seconds,
-            manual_check_at: manual_check_at.as_deref().map(timestamp).transpose()?,
+            manual_check_at: manual_check_at
+                .as_deref()
+                .map(|value| timestamp("trigger.manual_check_at", value))
+                .transpose()?,
         },
     })
 }
@@ -208,7 +235,11 @@ pub(crate) fn recurrence(
             MissedPolicy::Skip => domain::MissedPolicy::Skip,
         },
         max_occurrences: input.max_occurrences,
-        end_at: input.end_at.as_deref().map(timestamp).transpose()?,
+        end_at: input
+            .end_at
+            .as_deref()
+            .map(|value| timestamp("recurrence.end_at", value))
+            .transpose()?,
     })
 }
 
@@ -254,6 +285,28 @@ pub(crate) fn request_id(actor: &domain::Actor) -> String {
 fn error_result(request_id: String, error: HandlerError) -> rmcp::model::CallToolResult {
     let (code, message, details) = match error {
         HandlerError::Validation => (ErrorCode::ValidationError, "Input failed validation.", None),
+        HandlerError::ValidationDetails(details) => (
+            ErrorCode::ValidationError,
+            "Input failed validation.",
+            Some(details),
+        ),
+        HandlerError::Service(ServiceError::InvalidCompletionEvidence(error)) => {
+            use domain::DomainError;
+            let field = match error {
+                DomainError::EmptyEvidenceAssertion => "evidence.summary",
+                DomainError::InvalidEvidenceReference
+                | DomainError::EvidenceReferenceContainsCredentials => "evidence.reference_uri",
+                DomainError::InvalidContentHash => "evidence.content_hash",
+                DomainError::EvidenceObservedInFuture => "evidence.observed_at",
+                DomainError::EvidenceMetadataMustBeObject => "evidence.metadata",
+                _ => "evidence",
+            };
+            (
+                ErrorCode::ValidationError,
+                "Input failed validation.",
+                Some(json!({"field": field, "reason": error.to_string()})),
+            )
+        }
         HandlerError::Serialization | HandlerError::Service(ServiceError::Internal) => (
             ErrorCode::InternalError,
             "The request could not be completed.",

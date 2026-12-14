@@ -24,7 +24,7 @@ pub(crate) async fn handle(
             SnoozeRequest {
                 remindi_id: input.remindi_id,
                 expected_version: input.expected_version,
-                snooze_until: timestamp(&input.snooze_until)?,
+                snooze_until: timestamp("snooze_until", &input.snooze_until)?,
                 reason: input.reason,
                 idempotency_key: input.idempotency_key,
             },

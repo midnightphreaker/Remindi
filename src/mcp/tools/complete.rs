@@ -12,13 +12,14 @@ use crate::{
     remindi::{CompleteRequest, EvidenceInput, EvidenceSource},
 };
 
-use super::{HandlerError, parse, request_id, structured, timestamp};
+use super::{HandlerError, parse, request_id, require_object_argument, structured, timestamp};
 
 pub(crate) async fn handle(
     server: &McpServer,
     actor: &crate::remindi::Actor,
     arguments: Value,
 ) -> Result<rmcp::model::CallToolResult, HandlerError> {
+    require_object_argument(&arguments, "evidence")?;
     let input: CompleteInput = parse(arguments)?;
     let evidence_type = match input.evidence.evidence_type {
         EvidenceType::Observation => crate::remindi::EvidenceType::Observation,
@@ -37,7 +38,7 @@ pub(crate) async fn handle(
             summary: input.evidence.summary,
             reference_uri: input.evidence.reference_uri,
             content_hash: input.evidence.content_hash,
-            observed_at: timestamp(&input.evidence.observed_at)?,
+            observed_at: timestamp("evidence.observed_at", &input.evidence.observed_at)?,
             metadata: input.evidence.metadata,
             source: EvidenceSource::AuthenticatedActor,
         },

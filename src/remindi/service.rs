@@ -164,6 +164,8 @@ pub struct CheckResult {
 pub enum ServiceError {
     #[error("input validation failed")]
     Validation,
+    #[error("completion evidence failed validation: {0}")]
+    InvalidCompletionEvidence(DomainError),
     #[error("Remindi item was not found")]
     NotFound,
     #[error("operation is not allowed in the current state")]
@@ -400,7 +402,7 @@ impl RemindiService {
             .evidence
             .clone()
             .validate(now, maximum_future_skew)
-            .map_err(map_domain)?;
+            .map_err(ServiceError::InvalidCompletionEvidence)?;
         self.mutate(
             MutationCall {
                 actor,
