@@ -52,6 +52,12 @@ pub enum ConfigError {
         /// Environment variable name.
         variable: String,
     },
+    /// Two MCP bearer sources were supplied.
+    #[error("configure only one of REMINDI_MCP_TOKEN and REMINDI_MCP_TOKEN_FILE")]
+    ConflictingMcpTokenSources,
+    /// The configured file could not provide a nonblank UTF-8 bearer token.
+    #[error("REMINDI_MCP_TOKEN_FILE must be readable and contain a nonblank UTF-8 token")]
+    InvalidMcpTokenFile,
 }
 
 /// Environment-only process configuration.
@@ -118,7 +124,7 @@ impl BootstrapConfig {
             value_or_default(&values, "REMINDI_DB_PATH", DEFAULT_DATABASE_PATH),
         )?;
         let owner_id = required(&values, "REMINDI_OWNER_ID", "")?;
-        let mcp_token = required(&values, "REMINDI_MCP_TOKEN", "")?;
+        let mcp_token = read_mcp_token(&values)?;
         let backup_directory = absolute_path(
             "REMINDI_BACKUP_DIR",
             value_or_default(&values, "REMINDI_BACKUP_DIR", DEFAULT_BACKUP_DIRECTORY),
@@ -144,7 +150,7 @@ impl BootstrapConfig {
         Ok(Self {
             database_path,
             owner_id,
-            mcp_token: SecretString::from(mcp_token),
+            mcp_token,
             backup_directory,
             allowed_hosts: comma_separated(&values, "REMINDI_HTTP_ALLOWED_HOSTS"),
             allowed_origins: comma_separated(&values, "REMINDI_HTTP_ALLOWED_ORIGINS"),
@@ -324,6 +330,24 @@ fn required(
             variable,
             condition,
         })
+}
+
+fn read_mcp_token(values: &HashMap<String, String>) -> Result<SecretString, ConfigError> {
+    let Some(file) = optional_absolute_path(values, "REMINDI_MCP_TOKEN_FILE")? else {
+        return required(values, "REMINDI_MCP_TOKEN", "").map(SecretString::from);
+    };
+    if values
+        .get("REMINDI_MCP_TOKEN")
+        .is_some_and(|token| !token.trim().is_empty())
+    {
+        return Err(ConfigError::ConflictingMcpTokenSources);
+    }
+    let token = std::fs::read_to_string(file).map_err(|_| ConfigError::InvalidMcpTokenFile)?;
+    let token = token.trim_end_matches(['\r', '\n']);
+    if token.trim().is_empty() {
+        return Err(ConfigError::InvalidMcpTokenFile);
+    }
+    Ok(SecretString::from(token))
 }
 
 fn optional_secret(

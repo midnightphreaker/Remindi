@@ -107,7 +107,8 @@ impl DatabaseManager {
         ImmediateTransaction::begin(self).await
     }
 
-    pub async fn close(self) -> Result<(), DatabaseError> {
+    /// Drains database operations, checkpoints WAL, and closes the shared pool.
+    pub async fn close(&self) -> Result<(), DatabaseError> {
         let mut maintenance = self.begin_maintenance().await;
         maintenance.checkpoint_and_close().await?;
         Ok(())

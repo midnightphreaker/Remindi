@@ -1155,7 +1155,8 @@ the purpose, behavior, default, and valid values of every variable.
 |---|---|---|
 | `REMINDI_DB_PATH` | `/data/remindi.db` | Absolute SQLite database path. |
 | `REMINDI_OWNER_ID` | Required, nonblank | Fixed single owner; clients cannot override it. |
-| `REMINDI_MCP_TOKEN` | Required, nonblank | Bearer secret for `/mcp` and MCP actor/cursor derivation. |
+| `REMINDI_MCP_TOKEN` | Required unless using a token file | Bearer secret for `/mcp` and MCP actor/cursor derivation. |
+| `REMINDI_MCP_TOKEN_FILE` | Optional absolute path | Read the bearer secret from a mounted UTF-8 file. Trailing line endings are removed. Do not also set a nonblank `REMINDI_MCP_TOKEN`. |
 | `REMINDI_BACKUP_DIR` | `/data/backups` | Absolute managed backup directory. |
 | `REMINDI_HTTP_ALLOWED_HOSTS` | Empty | Comma-separated normalized MCP Host authorities. Empty accepts any syntactically valid MCP Host. |
 | `REMINDI_HTTP_ALLOWED_ORIGINS` | Empty | Comma-separated exact MCP HTTP(S) origins; empty enforces same authority when an MCP Origin is present. |
@@ -1755,12 +1756,30 @@ the MCP token. Protect WebUI credentials independently.
 
 ### Startup says a variable is required
 
-`REMINDI_OWNER_ID` and `REMINDI_MCP_TOKEN` are always required.
+`REMINDI_OWNER_ID` and a nonblank bearer token are required. For a custom
+Compose deployment with a mounted secret, set `REMINDI_MCP_TOKEN_FILE` to
+the path inside the container and omit `REMINDI_MCP_TOKEN`. The file must
+be readable by the container's runtime user. The supplied Compose file
+uses `REMINDI_MCP_TOKEN` directly.
 `REMINDI_WEBUI_USERNAME` and `REMINDI_WEBUI_PASSWORD` are also required when
 both WebUI and WebUI authentication are enabled. Blank values count as absent.
 
 Use exactly lowercase `true` or `false`; all configured filesystem paths must
 be absolute.
+
+### Startup waits for the scheduler lease
+
+On graceful shutdown, Remindi closes its MCP event streams before draining
+HTTP requests and releases the scheduler lease before closing SQLite. A
+forced kill can leave a lease behind. When startup logs
+`scheduler_startup_waiting_for_lease`, Remindi retries once per second before
+opening the HTTP listener. With the default 90-second lease, it waits up to
+91 seconds; the wait is capped at five minutes.
+
+If the wait times out, check `docker compose logs --timestamps remindi`
+and confirm that only one Remindi instance uses the database. Do not delete
+the lease row: a running scheduler can still own it, and Remindi acquires
+expired leases automatically.
 
 ### Compose ignores a changed value
 

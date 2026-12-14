@@ -133,16 +133,16 @@ async fn main() -> anyhow::Result<()> {
         .context("scheduler workload startup failed")?,
     );
     let scheduler_workload = Arc::new(SchedulerWorkload::new(scheduler));
-    let workloads = Arc::new(
-        WorkloadController::new(
+    let mut shutdown = Box::pin(shutdown_signal());
+    let workloads = Arc::new(tokio::select! {
+        () = &mut shutdown => return Ok(()),
+        result = WorkloadController::new(
             Arc::clone(&database),
             state.clock_shared(),
             Arc::clone(&mcp),
             Arc::clone(&scheduler_workload),
-        )
-        .await
-        .context("workload controller startup failed")?,
-    );
+        ) => result.context("workload controller startup failed")?,
+    });
     let backups = Arc::new(
         BackupManager::open(
             Arc::clone(&database),
@@ -176,9 +176,18 @@ async fn main() -> anyhow::Result<()> {
 
     state.set_ready(true);
     tracing::info!(event = "control_plane_started", %address);
-    let result = run(listener, build_router(state.clone()), shutdown_signal())
-        .await
-        .context("control plane failed");
+    let draining_state = state.clone();
+    let draining_mcp = Arc::clone(&mcp);
+    let result = run(listener, build_router(state.clone()), async move {
+        shutdown.await;
+        draining_state.set_ready(false);
+        // An idle MCP SSE request otherwise keeps Axum's graceful drain open.
+        if let Err(error) = draining_mcp.stop() {
+            tracing::error!(event = "mcp_shutdown_failed", %error);
+        }
+    })
+    .await
+    .context("control plane failed");
     state.set_ready(false);
     workloads
         .shutdown()
@@ -190,11 +199,7 @@ async fn main() -> anyhow::Result<()> {
     drop(scheduler_workload);
     drop(administration);
     drop(backups);
-    Arc::try_unwrap(database)
-        .map_err(|_| anyhow::anyhow!("database still has active application references"))?
-        .close()
-        .await
-        .context("database shutdown failed")?;
+    database.close().await.context("database shutdown failed")?;
     result
 }
 

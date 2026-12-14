@@ -79,6 +79,32 @@ fn bootstrap_config_uses_the_documented_defaults() {
 }
 
 #[test]
+fn bootstrap_accepts_mounted_mcp_token_file_without_exposing_its_path() {
+    let directory = tempfile::tempdir().unwrap();
+    let token_file = directory.path().join("mcp-token");
+    std::fs::write(&token_file, format!("{MCP_TOKEN}\n")).unwrap();
+    let environment = [
+        ("REMINDI_OWNER_ID", "owner-1"),
+        ("REMINDI_WEBUI_ENABLE", "false"),
+        ("REMINDI_MCP_TOKEN_FILE", token_file.to_str().unwrap()),
+    ];
+    let config = BootstrapConfig::from_pairs(environment).expect("mounted MCP token");
+    assert_eq!(config.mcp_token().expose_secret(), MCP_TOKEN);
+
+    let conflicting = environment
+        .into_iter()
+        .chain([("REMINDI_MCP_TOKEN", MCP_TOKEN)]);
+    assert!(BootstrapConfig::from_pairs(conflicting).is_err());
+
+    std::fs::remove_file(&token_file).unwrap();
+    let error = BootstrapConfig::from_pairs(environment)
+        .err()
+        .expect("missing token file");
+    assert!(error.to_string().contains("REMINDI_MCP_TOKEN_FILE"));
+    assert!(!error.to_string().contains(token_file.to_str().unwrap()));
+}
+
+#[test]
 fn bootstrap_config_retains_credentials_in_secret_wrappers() {
     let config = BootstrapConfig::from_pairs(required_environment()).expect("valid config");
 

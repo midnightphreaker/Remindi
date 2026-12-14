@@ -98,6 +98,11 @@ pub trait WorkloadRuntime: Send + Sync {
     fn is_running(&self) -> bool;
     async fn start(&self) -> Result<(), String>;
     async fn stop(&self) -> Result<(), String>;
+
+    /// Starts a workload during process boot, before the HTTP listener opens.
+    async fn start_at_boot(&self) -> Result<(), String> {
+        self.start().await
+    }
 }
 
 #[async_trait]
@@ -125,6 +130,12 @@ impl WorkloadRuntime for SchedulerWorkload {
         self.start().await.map_err(|error| error.to_string())
     }
 
+    async fn start_at_boot(&self) -> Result<(), String> {
+        self.start_after_lease_expiry()
+            .await
+            .map_err(|error| error.to_string())
+    }
+
     async fn stop(&self) -> Result<(), String> {
         self.stop().await.map_err(|error| error.to_string())
     }
@@ -141,7 +152,7 @@ pub enum WorkloadError {
     InvalidPersistedState,
     #[error("workload state is unavailable")]
     StateUnavailable,
-    #[error("{component:?} workload transition failed")]
+    #[error("{component:?} workload transition failed: {message}")]
     TransitionFailed {
         component: WorkloadComponent,
         message: String,
@@ -198,9 +209,18 @@ impl WorkloadController {
         controller
             .reconcile_component(WorkloadComponent::Mcp, mcp_desired)
             .await?;
-        controller
-            .reconcile_component(WorkloadComponent::Scheduler, scheduler_desired)
-            .await?;
+        if scheduler_desired == DesiredState::Running && !scheduler.is_running() {
+            let component = WorkloadComponent::Scheduler;
+            controller.set_actual(component, ActualState::Starting, None)?;
+            match scheduler.start_at_boot().await {
+                Ok(()) => controller.set_actual(component, ActualState::Running, None)?,
+                Err(error) => controller.fail(component, error)?,
+            }
+        } else {
+            controller
+                .reconcile_component(WorkloadComponent::Scheduler, scheduler_desired)
+                .await?;
+        }
         drop(_guard);
         Ok(controller)
     }

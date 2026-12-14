@@ -25,6 +25,9 @@ use crate::{
 
 use super::{LeaseError, LeaseGuard, SchedulerLease};
 
+const STARTUP_LEASE_RETRY_INTERVAL: StdDuration = StdDuration::from_secs(1);
+const MAX_STARTUP_LEASE_WAIT: StdDuration = StdDuration::from_secs(300);
+
 /// Resolves condition adapters from an immutable configuration snapshot.
 pub trait AdapterProvider: Send + Sync {
     /// Returns a configured adapter by its source-defined name.
@@ -83,8 +86,12 @@ pub enum RunExit {
 pub enum SchedulerError {
     #[error("scheduler configuration is invalid")]
     InvalidConfiguration,
-    #[error("scheduler lease operation failed")]
+    #[error("scheduler lease operation failed: {0}")]
     Lease(#[from] LeaseError),
+    #[error(
+        "scheduler startup timed out waiting for a held lease; check for another instance using this database"
+    )]
+    StartupLeaseTimeout,
     #[error("scheduler database operation failed")]
     Database(#[from] DatabaseError),
     #[error("scheduler service operation failed")]
@@ -303,6 +310,15 @@ impl SchedulerWorkload {
 
     /// Acquires the scheduler lease before spawning the polling task.
     pub async fn start(&self) -> Result<(), SchedulerError> {
+        self.start_with_lease_wait(false).await
+    }
+
+    /// Waits for a held scheduler lease at boot without bypassing ownership.
+    pub(crate) async fn start_after_lease_expiry(&self) -> Result<(), SchedulerError> {
+        self.start_with_lease_wait(true).await
+    }
+
+    async fn start_with_lease_wait(&self, wait_for_lease: bool) -> Result<(), SchedulerError> {
         let mut task = self.task.lock().await;
         if task.as_ref().is_some_and(|task| !task.task.is_finished()) {
             return Ok(());
@@ -316,7 +332,12 @@ impl SchedulerWorkload {
         if !self.scheduler.desired_running().await? {
             return Err(SchedulerError::InvalidDesiredState);
         }
-        let guard = self.scheduler.acquire().await?;
+        let guard = match self.scheduler.acquire().await {
+            Err(SchedulerError::Lease(LeaseError::AlreadyHeld)) if wait_for_lease => {
+                self.wait_for_startup_lease().await?
+            }
+            result => result?,
+        };
         let cancellation = CancellationToken::new();
         let run_cancel = cancellation.child_token();
         let scheduler = Arc::clone(&self.scheduler);
@@ -332,6 +353,35 @@ impl SchedulerWorkload {
             task: run,
         });
         Ok(())
+    }
+
+    async fn wait_for_startup_lease(&self) -> Result<LeaseGuard, SchedulerError> {
+        let wait = self
+            .scheduler
+            .config
+            .lease_duration
+            .saturating_add(STARTUP_LEASE_RETRY_INTERVAL)
+            .min(MAX_STARTUP_LEASE_WAIT);
+        tracing::warn!(
+            event = "scheduler_startup_waiting_for_lease",
+            wait_seconds = wait.as_secs()
+        );
+        let deadline = Instant::now() + wait;
+        loop {
+            tokio::time::sleep_until((Instant::now() + STARTUP_LEASE_RETRY_INTERVAL).min(deadline))
+                .await;
+            if !self.scheduler.desired_running().await? {
+                return Err(SchedulerError::InvalidDesiredState);
+            }
+            match self.scheduler.acquire().await {
+                Err(SchedulerError::Lease(LeaseError::AlreadyHeld)) => {
+                    if Instant::now() >= deadline {
+                        return Err(SchedulerError::StartupLeaseTimeout);
+                    }
+                }
+                result => return result,
+            }
+        }
     }
 
     /// Cancels the polling task, waits for adapter cancellation, and releases its lease.
