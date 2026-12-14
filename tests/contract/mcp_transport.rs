@@ -22,7 +22,7 @@ use rmcp::{
         StreamableHttpClientTransport, streamable_http_client::StreamableHttpClientTransportConfig,
     },
 };
-use serde_json::json;
+use serde_json::{Value, json};
 use time::macros::datetime;
 use tokio::{net::TcpListener, task::JoinHandle};
 use tokio_util::sync::CancellationToken;
@@ -117,6 +117,191 @@ async fn client(base_url: &str) -> rmcp::service::RunningService<rmcp::RoleClien
             .custom_headers(headers),
     );
     ().serve(transport).await.expect("initialize succeeds")
+}
+
+async fn call_tool(
+    client: &rmcp::service::RunningService<rmcp::RoleClient, ()>,
+    name: &'static str,
+    arguments: Value,
+) -> rmcp::model::CallToolResult {
+    client
+        .call_tool(
+            CallToolRequestParams::new(name)
+                .with_arguments(serde_json::from_value(arguments).expect("arguments object")),
+        )
+        .await
+        .expect("MCP tool result")
+}
+
+#[tokio::test]
+async fn nested_add_and_complete_accept_objects_over_streamable_http() {
+    let fixture = fixture().await;
+    let client = client(&fixture.base_url).await;
+    for (case, locator) in [
+        (
+            "uri",
+            json!({"reference_uri": "https://example.test/result"}),
+        ),
+        ("hash", json!({"content_hash": "a".repeat(64)})),
+    ] {
+        let added = call_tool(
+            &client,
+            "remindi_add",
+            json!({
+                "project_id": "nested-contract",
+                "message": "Check nested MCP input",
+                "trigger": {"type": "after_elapsed", "after_seconds": 600},
+                "idempotency_key": format!("nested-add-{case}")
+            }),
+        )
+        .await;
+        assert_eq!(added.is_error, Some(false), "{added:?}");
+        let added = &added.structured_content.expect("structured add")["data"]["remindi"];
+        let mut evidence = json!({
+            "type": "test_result",
+            "summary": "The nested trigger was accepted",
+            "observed_at": "2026-07-19T06:00:00Z"
+        });
+        evidence
+            .as_object_mut()
+            .unwrap()
+            .extend(locator.as_object().unwrap().clone());
+        let completed = call_tool(
+            &client,
+            "remindi_complete",
+            json!({
+                "remindi_id": added["id"],
+                "expected_version": added["version"],
+                "evidence": evidence,
+                "idempotency_key": format!("nested-complete-{case}")
+            }),
+        )
+        .await;
+        assert_eq!(completed.is_error, Some(false), "{completed:?}");
+        let completed = completed.structured_content.expect("structured completion");
+        assert_eq!(completed["data"]["remindi"]["state"], "completed");
+        assert_eq!(completed["data"]["remindi"]["version"], 2);
+    }
+    client.cancel().await.expect("client disconnects");
+    fixture.stop().await;
+}
+
+#[tokio::test]
+async fn stringified_nested_arguments_report_field_and_type_without_echoing_input() {
+    let fixture = fixture().await;
+    let client = client(&fixture.base_url).await;
+    for (name, field, arguments) in [
+        (
+            "remindi_add",
+            "trigger",
+            json!({
+                "project_id": "nested-contract", "message": "Check validation",
+                "idempotency_key": "bad-nested-trigger",
+                "trigger": "{\"type\":\"after_elapsed\",\"after_seconds\":600,\"private-value\":true}"
+            }),
+        ),
+        (
+            "remindi_complete",
+            "evidence",
+            json!({
+                "remindi_id": "00000000-0000-0000-0000-000000000001", "expected_version": 1,
+                "idempotency_key": "bad-nested-evidence",
+                "evidence": "{\"summary\":\"private-value\"}"
+            }),
+        ),
+    ] {
+        let result = call_tool(&client, name, arguments).await;
+        assert_eq!(result.is_error, Some(true));
+        assert!(!format!("{result:?}").contains("private-value"));
+        let body = result.structured_content.expect("structured error");
+        assert_eq!(body["error"]["code"], "VALIDATION_ERROR");
+        assert_eq!(body["error"]["retryable"], false);
+        assert!(body["request_id"].is_string());
+        assert_eq!(
+            body["error"]["details"],
+            json!({
+                "field": field, "expected_type": "object", "received_type": "string"
+            }),
+            "{body}"
+        );
+    }
+    client.cancel().await.expect("client disconnects");
+    fixture.stop().await;
+}
+
+#[tokio::test]
+async fn evidence_validation_explains_timestamp_and_reference_failures() {
+    let fixture = fixture().await;
+    let client = client(&fixture.base_url).await;
+    for (observed_at, locator, field, reason) in [
+        (
+            "2026-07-19T06:00:00",
+            Some("https://example.test/result"),
+            "evidence.observed_at",
+            "timestamp must include Z or an explicit UTC offset",
+        ),
+        (
+            "2026-07-19T06:06:00Z",
+            Some("https://example.test/result"),
+            "evidence.observed_at",
+            "evidence observation timestamp is too far in the future",
+        ),
+        (
+            "2026-07-19T06:00:00Z",
+            None,
+            "evidence",
+            "evidence requires a stable URI or SHA-256 content hash",
+        ),
+    ] {
+        let result = call_tool(
+            &client,
+            "remindi_complete",
+            json!({
+                "remindi_id": "00000000-0000-0000-0000-000000000001", "expected_version": 1,
+                "idempotency_key": "bad-evidence-details",
+                "evidence": {"type": "artifact", "observed_at": observed_at,
+                    "summary": "Verified the fixture", "reference_uri": locator}
+            }),
+        )
+        .await;
+        assert_eq!(result.is_error, Some(true));
+        let body = result.structured_content.expect("structured error");
+        assert_eq!(body["error"]["code"], "VALIDATION_ERROR");
+        assert_eq!(
+            body["error"]["details"],
+            json!({"field": field, "reason": reason})
+        );
+    }
+    client.cancel().await.expect("client disconnects");
+    fixture.stop().await;
+}
+
+#[tokio::test]
+async fn incompatible_recurrence_reports_what_to_change() {
+    let fixture = fixture().await;
+    let client = client(&fixture.base_url).await;
+    let result = call_tool(
+        &client,
+        "remindi_add",
+        json!({
+            "project_id": "nested-contract", "message": "Check recurrence validation",
+            "idempotency_key": "bad-trigger-recurrence",
+            "trigger": {"type": "after_elapsed", "after_seconds": 600},
+            "recurrence": {"every_seconds": 600}
+        }),
+    )
+    .await;
+    assert_eq!(result.is_error, Some(true));
+    let body = result.structured_content.expect("structured error");
+    assert_eq!(body["error"]["code"], "VALIDATION_ERROR");
+    assert_eq!(
+        body["error"]["details"],
+        json!({
+            "field":"recurrence", "reason":"recurrence requires an interval trigger"
+        })
+    );
+    client.cancel().await.expect("client disconnects");
+    fixture.stop().await;
 }
 
 #[tokio::test]

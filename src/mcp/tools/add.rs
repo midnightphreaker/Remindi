@@ -7,17 +7,21 @@ use crate::{
     remindi::AddRequest,
 };
 
-use super::{HandlerError, link, parse, priority, recurrence, request_id, structured, trigger};
+use super::{
+    HandlerError, link, parse, priority, recurrence, request_id, require_object_argument,
+    structured, trigger,
+};
 
 pub(crate) async fn handle(
     server: &McpServer,
     actor: &crate::remindi::Actor,
     arguments: Value,
 ) -> Result<rmcp::model::CallToolResult, HandlerError> {
+    require_object_argument(&arguments, "trigger")?;
     let input: AddInput = parse(arguments)?;
     input
         .validate_semantics()
-        .map_err(|_| HandlerError::Validation)?;
+        .map_err(|error| HandlerError::invalid_field("recurrence", error))?;
     let request = AddRequest {
         project_id: input.project_id,
         task_id: input.task_id,

@@ -374,7 +374,9 @@ pub(crate) fn success<T: Serialize>(headers: &HeaderMap, data: T) -> Response {
 
 pub(crate) fn service_error(headers: &HeaderMap, error: ServiceError) -> Response {
     match error {
-        ServiceError::Validation | ServiceError::InvalidCursor => api_error(
+        ServiceError::Validation
+        | ServiceError::InvalidCursor
+        | ServiceError::InvalidCompletionEvidence(_) => api_error(
             headers,
             StatusCode::BAD_REQUEST,
             "VALIDATION_ERROR",
