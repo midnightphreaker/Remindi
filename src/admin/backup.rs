@@ -35,7 +35,7 @@ use super::{
     workloads::{WorkloadController, WorkloadError},
 };
 
-const CURRENT_SCHEMA_VERSION: i64 = 2;
+const CURRENT_SCHEMA_VERSION: i64 = 3;
 const SQLITE_HEADER: &[u8; 16] = b"SQLite format 3\0";
 const DETAIL_LIMIT: usize = 1_024;
 

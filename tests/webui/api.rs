@@ -270,6 +270,22 @@ async fn all_eight_operations_share_service_semantics() {
     .await;
     assert_eq!(cancelled["data"]["remindi"]["state"], "cancelled");
 
+    let reset = json!({"action":"reset","items":[{"id":second_id,"version":completed["data"]["remindi"]["version"]}],"idempotency_key":"reset-completed"});
+    assert_eq!(
+        call(&app, "POST", "/remindi/bulk", Some(&csrf), Some(reset))
+            .await
+            .0
+            .status(),
+        StatusCode::OK
+    );
+    let listed = call(&app, "GET", "/remindi", None, None).await.1;
+    assert!(
+        listed["data"]["items"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .all(|item| item["id"] != second_id)
+    );
     let (_, history) = call(
         &app,
         "GET",
@@ -410,4 +426,87 @@ async fn nested_payloads_and_queries_reject_unknown_fields() {
     .await;
     assert!(response.status().is_client_error());
     assert_eq!(body["error"]["code"], "VALIDATION_ERROR");
+}
+
+#[tokio::test]
+async fn bulk_management_preserves_history_and_checks_scope() {
+    let app = app().await;
+    let token = csrf(&app).await;
+    let post = |body| call(&app, "POST", "/remindi/bulk", Some(&token), Some(body));
+    let create =
+        json!({"action":"create_project","project_id":"empty","idempotency_key":"create-empty"});
+    assert!(
+        !call(&app, "POST", "/remindi/bulk", None, Some(create.clone()))
+            .await
+            .0
+            .status()
+            .is_success()
+    );
+    assert_eq!(post(create).await.0.status(), StatusCode::OK);
+    let mut input = add_body("new-entry", "First");
+    input["trigger"] = json!({"type":"after_elapsed","after_seconds":120});
+    let (_, created) = call(&app, "POST", "/remindi", Some(&token), Some(input)).await;
+    let id = created["data"]["remindi"]["id"].as_str().unwrap();
+    let projects = call(&app, "GET", "/projects", None, None).await.1;
+    assert_eq!(projects["data"], json!(["empty", "project-a"]));
+    let target = json!({"id":id,"version":1});
+    let stale = json!({"action":"delete","items":[target,{"id":Uuid::now_v7(),"version":1}],"idempotency_key":"stale-batch"});
+    assert!(!post(stale).await.0.status().is_success());
+    let reset = json!({"action":"reset","items":[target],"idempotency_key":"reset-once"});
+    for _ in 0..2 {
+        assert_eq!(post(reset.clone()).await.0.status(), StatusCode::OK);
+    }
+    let item = call(&app, "GET", &format!("/remindi/{id}"), None, None)
+        .await
+        .1;
+    assert_eq!(item["data"]["version"], 2);
+    assert_eq!(item["data"]["state"], "scheduled");
+    let remove = json!({"action":"delete_project","project_id":"project-a","items":[{"id":id,"version":2}],"idempotency_key":"delete-project"});
+    assert_eq!(post(remove).await.0.status(), StatusCode::OK);
+    assert_eq!(
+        call(&app, "GET", "/projects", None, None).await.1["data"],
+        json!(["empty"])
+    );
+    assert_eq!(
+        call(&app, "GET", "/remindi", None, None).await.1["data"]["items"],
+        json!([])
+    );
+    let history = call(&app, "GET", &format!("/remindi/{id}/history"), None, None)
+        .await
+        .1;
+    assert_eq!(history["data"]["events"].as_array().unwrap().len(), 3);
+}
+
+#[tokio::test]
+async fn clear_all_refuses_partial_snapshots_and_keeps_projects() {
+    let app = app().await;
+    let token = csrf(&app).await;
+    let mut items = vec![];
+    for project in ["home", "work"] {
+        let mut input = add_body(&format!("add-{project}-item"), project);
+        input["project_id"] = json!(project);
+        let added = call(&app, "POST", "/remindi", Some(&token), Some(input))
+            .await
+            .1;
+        items.push(json!({"id":added["data"]["remindi"]["id"],"version":1}));
+    }
+    for (targets, expected) in [(items[..1].to_vec(), false), (items.clone(), true)] {
+        let body = json!({"action":"remove_all","items":targets,"idempotency_key":"remove-global"});
+        assert_eq!(
+            call(&app, "POST", "/remindi/bulk", Some(&token), Some(body))
+                .await
+                .0
+                .status()
+                .is_success(),
+            expected
+        );
+    }
+    assert_eq!(
+        call(&app, "GET", "/remindi", None, None).await.1["data"]["items"],
+        json!([])
+    );
+    assert_eq!(
+        call(&app, "GET", "/projects", None, None).await.1["data"],
+        json!(["home", "work"])
+    );
 }

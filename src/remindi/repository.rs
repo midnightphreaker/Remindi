@@ -80,7 +80,7 @@ pub(crate) struct NewIdempotency<'a> {
     pub key: &'a str,
     pub request_hash: &'a str,
     pub response_json: &'a str,
-    pub remindi_id: Uuid,
+    pub remindi_id: Option<Uuid>,
     pub created_at: OffsetDateTime,
     pub expires_at: OffsetDateTime,
 }
@@ -166,7 +166,7 @@ impl RemindiRepository {
                 occurrence_no = ?, source_session_id = ?, source_task_lineage_id = ?,
                 last_checked_at = ?, last_condition_status = ?, last_condition_detail = ?,
                 snooze_count = ?, version = ?, updated_at = ?, completed_at = ?, cancelled_at = ?
-             WHERE owner_id = ? AND id = ? AND version = ?",
+             WHERE owner_id = ? AND id = ? AND version = ? AND removed_at IS NULL",
         )
         .bind(&item.message)
         .bind(&item.instructions)
@@ -311,7 +311,7 @@ impl RemindiRepository {
         .bind(record.key)
         .bind(record.request_hash)
         .bind(record.response_json)
-        .bind(record.remindi_id.to_string())
+        .bind(record.remindi_id.map(|id| id.to_string()))
         .bind(timestamp(record.created_at)?)
         .bind(timestamp(record.expires_at)?)
         .execute(connection)
@@ -326,6 +326,7 @@ impl RemindiRepository {
         let mut query =
             QueryBuilder::<Sqlite>::new("SELECT r.* FROM remindi r WHERE r.owner_id = ");
         query.push_bind(filter.owner_id);
+        query.push(" AND r.removed_at IS NULL");
         if let Some(project_id) = filter.project_id {
             query.push(" AND r.project_id = ").push_bind(project_id);
         }

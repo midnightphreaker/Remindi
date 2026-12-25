@@ -27,7 +27,7 @@ async fn table_names(manager: &DatabaseManager) -> Vec<String> {
 }
 
 #[tokio::test]
-async fn fresh_database_applies_exact_version_two_schema_and_seed_rows() {
+async fn fresh_database_applies_exact_version_three_schema_and_seed_rows() {
     let path = database_path("fresh");
     let manager = DatabaseManager::open(&path)
         .await
@@ -41,6 +41,7 @@ async fn fresh_database_applies_exact_version_two_schema_and_seed_rows() {
             "backup_records",
             "completion_evidence",
             "idempotency_records",
+            "projects",
             "remindi",
             "remindi_events",
             "remindi_links",
@@ -71,7 +72,7 @@ async fn fresh_database_applies_exact_version_two_schema_and_seed_rows() {
 
     assert_eq!(
         (version, runtime_count, adapter_count, workload_count),
-        (2, 11, 4, 2)
+        (3, 11, 4, 2)
     );
 }
 
@@ -223,7 +224,7 @@ async fn startup_refuses_a_newer_unknown_schema() {
 }
 
 #[tokio::test]
-async fn version_one_database_upgrades_to_version_two() {
+async fn version_one_database_upgrades_to_version_three() {
     let path = database_path("upgrade");
     let options = sqlx::sqlite::SqliteConnectOptions::from_str(&format!(
         "sqlite://{}?mode=rwc",
@@ -261,7 +262,7 @@ async fn version_one_database_upgrades_to_version_two() {
     let manager = DatabaseManager::open(&path)
         .await
         .expect("supported database upgrades");
-    assert_eq!(table_names(&manager).await.len(), 12);
+    assert_eq!(table_names(&manager).await.len(), 13);
 }
 
 #[tokio::test]

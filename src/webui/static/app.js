@@ -8,8 +8,6 @@ const state = {
   selected: null,
   operation: null,
   restoreFocus: null,
-  cursor: null,
-  nextCursor: null,
   adapters: [],
   settings: [],
   workloads: [],
@@ -96,9 +94,16 @@ function escapeHtml(value) {
     .replaceAll('"', "&quot;").replaceAll("'", "&#39;");
 }
 
+// time::OffsetDateTime serializes as year, ordinal day, clock and UTC offset.
+function timestamp(value) {
+  if (!Array.isArray(value)) return Date.parse(value);
+  const [year, day, hour, minute, second, nanos, oh, om, os] = value;
+  return Date.UTC(year, 0, day, hour - oh, minute - om, second - os, Math.floor(nanos / 1e6));
+}
+
 function formatDate(value) {
   if (!value) return "Not scheduled";
-  const date = new Date(value);
+  const date = new Date(timestamp(value));
   return Number.isNaN(date.valueOf()) ? String(value) : dateTime.format(date);
 }
 
@@ -111,7 +116,8 @@ async function start() {
   hydrateFilters();
   try {
     const session = await api("/session");
-    if (session?.authenticated === false && session?.auth_required !== false) return openLogin();
+    if (session?.authenticated === false && session?.authentication_required !== false) return openLogin();
+    byId("logout-button").hidden = !session.authentication_required;
     await load();
   } catch (error) {
     if (error.status === 401) openLogin();
@@ -152,16 +158,7 @@ function bindEvents() {
   document.querySelector("#logout-button").addEventListener("click", logout);
   document.querySelector("#create-backup").addEventListener("click", createBackup);
   document.querySelector("#detail-back").addEventListener("click", () => navigate({ view: "items", item: null }));
-  document.querySelector("#next-page").addEventListener("click", () => {
-    if (state.nextCursor) {
-      state.cursor = state.nextCursor;
-      loadItems();
-    }
-  });
-  document.querySelector("#previous-page").addEventListener("click", () => {
-    state.cursor = null;
-    loadItems();
-  });
+  bindManagement();
   elements.operationDialog.addEventListener("close", restoreFocus);
   elements.restoreDialog.addEventListener("close", () => {
     elements.restoreForm.reset();
@@ -213,18 +210,21 @@ function openLogin() {
 async function load() {
   const params = new URLSearchParams(location.search);
   const view = params.get("view") || "dashboard";
+  ++generation;
+  hydrateFilters();
   setView(view);
   if (params.get("item")) await showDetail(params.get("item"), false);
-  else if (view === "items") await loadItems();
+  else if (view === "items") await loadCollection(false);
   else if (view === "adapters") await loadAdapters();
   else if (view === "settings") await loadSettings();
   else if (view === "workloads") await loadWorkloads();
   else if (view === "backups") await loadBackups();
   else if (view === "audit") await loadAudit();
-  else await loadDashboard();
+  else await loadCollection(true);
 }
 
 function setView(view) {
+  byId("project-bar").hidden = !["dashboard","items"].includes(view);
   elements.dashboard.hidden = view !== "dashboard";
   elements.items.hidden = view !== "items";
   elements.detail.hidden = view !== "detail";
@@ -385,7 +385,7 @@ async function loadBackups() {
         <td data-label="Status"><span class="badge ${escapeHtml(backup.status)}">${escapeHtml(backup.status)}</span></td>
         <td data-label="Size">${escapeHtml(formatBytes(backup.size_bytes))}</td>
         <td data-label="Schema">${escapeHtml(backup.schema_version)}</td>
-        <td data-label="Actions"><div class="row-actions">
+      <td data-label="Actions"><div class="row-actions">
           <a class="button" href="${API_ROOT}/backups/${encodeURIComponent(backup.id)}/download">Download</a>
           <button class="button" type="button" data-backup-action="verify" data-backup-id="${escapeHtml(backup.id)}">Verify</button>
           <button class="button danger" type="button" data-backup-action="restore" data-backup-id="${escapeHtml(backup.id)}" ${backup.status === "ready" ? "" : "disabled"}>Restore</button>
@@ -503,37 +503,283 @@ async function loadAudit() {
   } catch (error) { showPageError(error); }
 }
 
-async function loadDashboard() {
-  try {
-    const result = await api("/remindi?limit=100");
-    state.items = normaliseItems(result);
-    state.summary = countStates(state.items);
-    renderSummary();
-    renderTable(elements.attention, state.items.filter((item) => ["due", "overdue"].includes(itemState(item))).slice(0, 5), true);
-  } catch (error) { showPageError(error); }
+const byId = (id) => document.getElementById(id);
+const picker = byId("project-picker");
+const manageDialog = byId("manage-dialog");
+const selectedIds = new Set();
+const pageSize = 25;
+let pageIndex = 0;
+
+let generation = 0;
+let pending = null;
+let saving = false;
+
+function project() {
+  return new URLSearchParams(location.search).get("project_id") || "";
 }
 
-async function loadItems() {
+function itemsLink(status = "") {
+  const query = new URLSearchParams({ view: "items" });
+  if (project()) query.set("project_id", project());
+  if (status) query.set("state", status);
+  return "?" + query;
+}
+
+function bindManagement() {
+  picker.onchange = () => navigate({ project_id: picker.value, item: null, q: null, state: null });
+  byId("select-all").onchange = (event) => {
+    selectedIds.clear();
+    if (event.target.checked) state.items.forEach((item) => selectedIds.add(item.id));
+    updateSelection();
+  };
+  elements.itemList.onchange = (event) => {
+    const id = event.target.dataset.select;
+    if (!id) return;
+    if (event.target.checked) selectedIds.add(id);
+    else selectedIds.delete(id);
+    updateSelection();
+  };
+  byId("previous-page").onclick = () => showPage(pageIndex - 1);
+  byId("next-page").onclick = () => showPage(pageIndex + 1);
+  document.querySelectorAll("[data-manage]").forEach((button) => {
+    button.onclick = () => openManagement(button.dataset.manage);
+  });
+  byId("manage-cancel").onclick = () => manageDialog.close();
+  manageDialog.oncancel = (event) => {
+    if (saving) event.preventDefault();
+  };
+  byId("manage-form").onsubmit = submitManagement;
+  byId("manage-input").oninput = (event) => event.target.setCustomValidity("");
+}
+
+// Finish the snapshot before enabling destructive actions. Never act on a partial page.
+async function loadCollection(dashboard) {
+  const token = ++generation;
   const params = new URLSearchParams(location.search);
-  const query = new URLSearchParams({ limit: "25" });
-  const projectId = params.get("project_id");
-  const states = params.get("state");
+  const current = project();
+  selectedIds.clear();
+  state.items = [];
+
+  picker.disabled = true;
+  updateSelection();
+  byId("project-bar").querySelector("[data-manage=delete_project]").disabled = true;
+  const container = dashboard ? elements.attention : elements.itemList;
+  container.textContent = "Loading reminders…";
+  elements.summary.replaceChildren();
+  byId("previous-page").disabled = byId("next-page").disabled = true;
+  byId("page-count").textContent = "";
+  try {
+    const projects = await api("/projects");
+    const scoped = await snapshot(current, dashboard ? "" : params.get("state"));
+    if (token !== generation) return;
+    const names = new Set([...projects, ...scoped.map(item => item.project_id)]);
+    if (current) names.add(current);
+    picker.replaceChildren(
+      new Option("All projects", ""),
+      ...Array.from(names, (name) => new Option(name, name)),
+    );
+    picker.value = current;
+    picker.disabled = false;
+    document.querySelector("[data-manage=delete_project]").disabled =
+      !current || !projects.includes(current);
+    document.querySelector("[data-nav=items]").href = itemsLink();
+    document.querySelector("[data-nav=dashboard]").href = current
+      ? "?" + new URLSearchParams({ view: "dashboard", project_id: current })
+      : "?view=dashboard";
+
+    if (dashboard) {
+      state.items = scoped;
+      state.summary = countStates(scoped);
+      renderSummary();
+      const ready = scoped.filter((item) => ["due", "overdue"].includes(itemState(item)));
+      const queue = ready.length ? ready : scoped.filter(item =>
+        ["scheduled", "snoozed"].includes(itemState(item)) && (item.snooze_until || item.next_fire_at));
+      const when = item => timestamp(item.snooze_until || item.due_since || item.next_fire_at);
+      queue.sort((a,b) => when(a) - when(b));
+      byId("attention-title").textContent = ready.length ? "Due and overdue" : "Up next";
+      document.querySelector("#dashboard-view .panel-heading a").href =
+        itemsLink(ready.length ? "due,overdue" : "");
+      renderTable(elements.attention, queue.slice(0, 5), true);
+    } else {
+      const search = (params.get("q") || "").trim().toLocaleLowerCase();
+
+      state.items = scoped.filter(
+        (item) =>
+
+          [item.message, item.project_id, item.task_id].some((value) =>
+            String(value || "")
+              .toLocaleLowerCase()
+              .includes(search),
+          ),
+      );
+      showPage(0);
+    }
+  } catch (error) {
+    if (token !== generation) return;
+    container.textContent = "Could not load reminders. Refresh to retry.";
+    showPageError(error);
+  }
+}
+
+function showPage(index) {
+  pageIndex = index;
+  const start = index * pageSize;
+  renderTable(elements.itemList, state.items.slice(start, start + pageSize));
+  byId("previous-page").disabled = index === 0;
+  byId("next-page").disabled = start + pageSize >= state.items.length;
+  byId("page-count").textContent = state.items.length
+    ? `${start + 1}–${Math.min(start + pageSize, state.items.length)} of ${state.items.length}`
+    : "";
+  updateSelection();
+}
+
+function updateSelection() {
+  const count = selectedIds.size,
+    total = state.items.length;
+  const all = byId("select-all");
+  all.disabled = !total;
+  all.checked = total > 0 && total === count;
+  all.indeterminate = count > 0 && count < total;
+  byId("selection-count").textContent = count ? `${count} of ${total} selected` : `${total} matches`;
+  for (const box of elements.itemList.querySelectorAll("[data-select]")) {
+    box.checked = selectedIds.has(box.dataset.select);
+    box.closest("tr").classList.toggle("chosen", box.checked);
+  }
+  for (const action of ["reset", "delete"]) {
+    const button = document.querySelector(`[data-manage=${action}]`);
+    button.disabled = !total;
+    button.textContent =
+      (action === "reset" ? "Reset" : "Delete") + (count && count < total ? " selected" : " all");
+  }
+  document.querySelector("[data-manage=remove_all]").disabled = picker.disabled;
+}
+
+async function snapshot(projectId, states) {
+  const query = new URLSearchParams({ limit: "200" });
   if (projectId) query.set("project_id", projectId);
   if (states) query.set("states", states);
-  if (state.cursor) query.set("cursor", state.cursor);
-  try {
+  const entries = new Map();
+  do {
     const result = await api(`/remindi?${query}`);
-    const search = (params.get("q") || "").trim().toLocaleLowerCase();
-    state.items = normaliseItems(result).filter((item) => !search || [
-      item.message,
-      item.project_id,
-      item.task_id,
-    ].some((value) => String(value || "").toLocaleLowerCase().includes(search)));
-    state.nextCursor = result?.next_cursor || null;
-    renderTable(elements.itemList, state.items);
-    document.querySelector("#next-page").disabled = !state.nextCursor;
-    document.querySelector("#previous-page").disabled = !state.cursor;
-  } catch (error) { showPageError(error); }
+    for (const item of normaliseItems(result)) entries.set(item.id, item);
+    if (!result.next_cursor) break;
+    query.set("cursor", result.next_cursor);
+  } while (true);
+  return Array.from(entries.values());
+}
+
+async function openManagement(action) {
+  const create = action === "create_project",
+    drop = action === "delete_project";
+  const global = action === "remove_all",
+    reset = action === "reset";
+  const matches = state.items.filter((item) => !selectedIds.size || selectedIds.has(item.id));
+  let targets = create ? [] : matches;
+  if (global || drop) {
+    const token = generation;
+    try {
+      targets = await snapshot(drop ? project() : "");
+    } catch (error) {
+      return showPageError(error);
+    }
+    if (token !== generation || document.querySelector("dialog[open]")) return;
+    if (global && !targets.length) return announce("All projects are already empty.");
+  }
+  const count = targets.length;
+  const label = create
+    ? "Create project"
+    : drop
+      ? "Delete project"
+      : global
+        ? "Remove all entries"
+        : reset
+          ? "Reset"
+          : "Delete";
+  const subject = `${count} reminder${count === 1 ? "" : "s"}`;
+  const scope = global
+    ? "across ALL projects, ignoring filters"
+    : drop
+      ? `in “${project()}”, including hidden results`
+      : `${selectedIds.size ? "selected" : "matching the applied filters"} in ${project() || "all projects"}`;
+  const phrase = global ? "REMOVE ALL" : drop ? project() : "";
+  const input = byId("manage-input");
+  byId("manage-form").reset();
+  input.setCustomValidity("");
+  byId("manage-field").hidden = !create && !phrase;
+  input.required = create || !!phrase;
+  byId("manage-label").textContent = create ? "Project name" : `Type ${phrase} to confirm`;
+  byId("manage-title").textContent = create
+    ? label
+    : drop
+      ? `Delete “${project()}”?`
+      : global
+        ? "Remove all entries?"
+        : `${label} ${subject}?`;
+  byId("manage-description").textContent = create
+    ? "Create an empty project and switch to it."
+    : `${subject} ${scope}. ` +
+      (reset
+        ? "Saved triggers restart. Elapsed timers start now. Past dates may be due immediately. Completed reminders start a new linked run."
+        : "Reminders stop firing and disappear from lists. Audit history is retained." +
+          (global ? " Projects are kept." : ""));
+  const confirm = byId("manage-confirm");
+  confirm.textContent = label;
+  confirm.className = create || reset ? "button primary" : "button danger";
+  clearDialogError(byId("manage-error"));
+  pending = {
+    action,
+    phrase,
+    project: project(),
+    items: targets.map(({ id, version }) => ({ id, version })),
+    key: crypto.randomUUID(),
+  };
+  manageDialog.showModal();
+  if (create || phrase) input.focus();
+}
+
+async function submitManagement(event) {
+  event.preventDefault();
+  if (saving) return;
+  const { action, phrase, project: current, items, key } = pending;
+  const input = byId("manage-input");
+  const create = action === "create_project",
+    drop = action === "delete_project";
+  if ((phrase && input.value !== phrase) || (create && !input.value.trim())) {
+    input.setCustomValidity(create ? "Enter a project name." : "Enter the exact confirmation text.");
+    input.reportValidity();
+    return;
+  }
+  const project_id = create ? input.value.trim() : drop ? current : undefined;
+  const body = JSON.stringify({ action, items, project_id, idempotency_key: key });
+  saving = true;
+  byId("manage-cancel").disabled = byId("manage-confirm").disabled = true;
+  try {
+    const result = await api("/remindi/bulk", { method: "POST", body });
+    manageDialog.close();
+    announce(
+      create
+        ? "Project created."
+        : drop
+          ? "Project deleted."
+          : `${result.count} reminders ${action === "reset" ? "reset" : "removed"}.`,
+    );
+    if (create || drop)
+      navigate({ project_id: create ? project_id : null, state: null, q: null, item: null });
+    else await load();
+  } catch (error) {
+    if (["VERSION_CONFLICT", "INVALID_STATE", "NOT_FOUND"].includes(error.code) && !create) {
+      manageDialog.close();
+      announce("The list changed. Nothing was applied. Review the refreshed list.", true);
+      await load();
+    } else
+      showDialogError(
+        byId("manage-error"),
+        create && error.code === "INVALID_STATE" ? "That project already exists." : error.message,
+      );
+  } finally {
+    saving = false;
+    byId("manage-cancel").disabled = byId("manage-confirm").disabled = false;
+  }
 }
 
 function normaliseItems(result) {
@@ -548,29 +794,30 @@ function countStates(items) {
 
 function renderSummary() {
   elements.summary.innerHTML = Object.entries(state.summary).map(([label, count]) => `
-    <article class="summary-card">
+    <a class="summary-card ${label}" href="${escapeHtml(itemsLink(label))}">
       <span>${escapeHtml(label)}</span><strong>${number.format(count)}</strong>
-    </article>`).join("");
+    </a>`).join("");
 }
 
 function renderTable(container, items, compact = false) {
   if (!items.length) {
-    container.innerHTML = `<div class="empty"><h3>Nothing here yet</h3><p>${compact ? "No due or overdue items." : "Change the filters or add your first Remindi item."}</p></div>`;
+    container.innerHTML = `<div class="empty"><h3>Nothing here yet</h3><p>${compact ? "No upcoming reminders." : "Change the filters or add your first Remindi item."}</p></div>`;
     return;
   }
   container.innerHTML = `<table>
-    <thead><tr><th class="title-cell">Item</th><th>State</th><th>Priority</th><th>Next fire</th><th>Actions</th></tr></thead>
+    <thead><tr>${compact ? "" : '<th class="pick">Pick</th>'}<th class="title-cell">Reminder</th><th>State</th><th>Priority</th><th>Next fire</th><th>Actions</th></tr></thead>
     <tbody>${items.map((item) => `<tr>
+      ${compact ? "" : `<td class="pick" data-label="Select"><input type="checkbox" data-select="${escapeHtml(item.id)}" aria-label="Select ${escapeHtml(item.message)}"></td>`}
       <td class="title-cell" data-label="Item"><button class="back-link item-title" data-action="details" data-id="${escapeHtml(item.id)}">${escapeHtml(item.message)}</button><div class="meta">${escapeHtml(item.project_id || "No project")}${item.task_id ? ` · ${escapeHtml(item.task_id)}` : ""}</div></td>
       <td data-label="State"><span class="badge ${escapeHtml(itemState(item))}">${escapeHtml(itemState(item))}</span></td>
       <td data-label="Priority">${escapeHtml(item.priority ?? 0)}</td>
-      <td data-label="Next fire">${escapeHtml(formatDate(item.next_fire_at || item.snooze_until))}</td>
-      <td data-label="Actions"><div class="row-actions">
-        <button class="button" data-action="snooze" data-id="${escapeHtml(item.id)}">Snooze</button>
+      <td data-label="Next fire">${escapeHtml(formatDate(item.snooze_until || item.next_fire_at))}</td>
+        <td data-label="Actions">${["completed","cancelled"].includes(itemState(item)) ? `<button class="button quiet" data-action="details" data-id="${escapeHtml(item.id)}">History</button>` : `<div class="row-actions">
+        ${["due","overdue"].includes(itemState(item)) ? `<button class="button" data-action="snooze" data-id="${escapeHtml(item.id)}">Snooze</button>` : ""}
         <button class="button" data-action="complete" data-id="${escapeHtml(item.id)}">Complete</button>
         <button class="button quiet" data-action="update" data-id="${escapeHtml(item.id)}">Edit</button>
         <button class="button danger" data-action="cancel" data-id="${escapeHtml(item.id)}">Cancel</button>
-      </div></td>
+      </div>`}</td>
     </tr>`).join("")}</tbody>
   </table>`;
 }
@@ -589,11 +836,12 @@ async function showDetail(id, push = true) {
         <section class="panel"><h2>Details</h2><dl class="detail-list">
           <dt>ID</dt><dd>${escapeHtml(id)}</dd><dt>Project</dt><dd>${escapeHtml(state.selected.project_id || "None")}</dd>
           <dt>Task</dt><dd>${escapeHtml(state.selected.task_id || "None")}</dd><dt>Priority</dt><dd>${escapeHtml(state.selected.priority ?? 0)}</dd>
-          <dt>Next fire</dt><dd>${escapeHtml(formatDate(state.selected.next_fire_at || state.selected.snooze_until))}</dd><dt>Version</dt><dd>${escapeHtml(state.selected.version)}</dd>
+          <dt>Next fire</dt><dd>${escapeHtml(formatDate(state.selected.snooze_until || state.selected.next_fire_at))}</dd><dt>Version</dt><dd>${escapeHtml(state.selected.version)}</dd>
           <dt>Instructions</dt><dd>${escapeHtml(state.selected.instructions || "No instructions")}</dd>
         </dl></section>
         <section class="panel"><h2>History</h2><ol class="history-list">${normaliseHistory(history).map((entry) => `<li><strong>${escapeHtml(entry.event_type || entry.type || "changed")}</strong><div class="meta">${escapeHtml(formatDate(entry.created_at || entry.occurred_at))}</div><p>${escapeHtml(entry.details?.reason || entry.reason || "")}</p></li>`).join("") || "<li>No history recorded.</li>"}</ol></section>
       </div>`;
+    elements.detailContent.querySelector(".button-row").hidden = ["completed","cancelled"].includes(itemState(state.selected));
   } catch (error) { showPageError(error); }
 }
 
@@ -602,7 +850,7 @@ function normaliseHistory(result) {
 }
 
 function openOperation(kind, id, invoker) {
-  const item = state.items.find((candidate) => candidate.id === id) || (state.selected?.id === id ? state.selected : null);
+  const item = id && !elements.detail.hidden && state.selected?.id === id ? state.selected : state.items.find(candidate=>candidate.id===id);
   state.restoreFocus = invoker || document.activeElement;
   state.operation = { kind, item, idempotencyKey: crypto.randomUUID() };
   clearDialogError(elements.operationError);
@@ -648,14 +896,14 @@ function operationFields(kind, item) {
   const expected = item ? `<input type="hidden" name="expected_version" value="${escapeHtml(item.version)}">` : "";
   if (kind === "add") return [
     field("message", "Message", "", { required: true }),
-    field("project_id", "Project", "", { required: true }),
+    field("project_id", "Project", project(), { required: true }),
     field("task_id", "Task (optional)"),
     selectField("priority", "Priority", "normal", ["low", "normal", "high", "critical"], { required: true }),
     field("due_at", "Due at", "", { type: "datetime-local", required: true }),
     field("instructions", "Instructions (optional)", "", { type: "textarea", help: "Long text wraps without hiding actions." }),
   ].join("");
   if (kind === "check") return [
-    field("project_id", "Project", "", { required: true }),
+    field("project_id", "Project", project(), { required: true }),
     field("task_id", "Task (optional)"),
     selectField("lifecycle_event", "Lifecycle event", "checkpoint", ["task_start", "checkpoint", "continuation", "final_review"], { required: true }),
     field("limit", "Maximum items", "25", { type: "number", min: 1 }),
@@ -754,11 +1002,11 @@ function showPageError(error) {
 function applyFilters(event) {
   event.preventDefault();
   const values = new FormData(elements.filters);
-  navigate({ view: "items", q: values.get("q"), state: values.get("state"), project_id: values.get("project_id"), item: null });
+  navigate({ view: "items", q: values.get("q"), state: values.get("state"), project_id: project(), item: null });
 }
 function clearFilters() {
   elements.filters.reset();
-  navigate({ view: "items", q: null, state: null, project_id: null, item: null });
+  navigate({ view: "items", q: null, state: null, project_id: project(), item: null });
 }
 function hydrateFilters() {
   const params = new URLSearchParams(location.search);

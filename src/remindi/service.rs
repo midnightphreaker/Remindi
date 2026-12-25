@@ -1,3 +1,5 @@
+mod management;
+pub(crate) use management::ManagementRequest;
 use std::{sync::Arc, time::Duration as StdDuration};
 
 use base64::{Engine, engine::general_purpose::URL_SAFE_NO_PAD};
@@ -1328,7 +1330,7 @@ async fn store_idempotency(
             key,
             request_hash,
             response_json: &response_json,
-            remindi_id: response.remindi.id,
+            remindi_id: Some(response.remindi.id),
             created_at: now,
             expires_at: now + IDEMPOTENCY_RETENTION,
         },
