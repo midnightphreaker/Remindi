@@ -45,6 +45,9 @@ fn fixture(listener: TcpListener, reminders: Value) {
                 .unwrap();
                 continue;
             }
+            "tools/call" if request["params"]["name"] == "remindi_cancel" => {
+                json!({"content":[],"isError":true,"structuredContent":{"ok":false,"error":{"code":"VERSION_CONFLICT","details":{"current_version":5},"retryable":true}}})
+            }
             "tools/call" => {
                 assert_eq!(request["params"]["name"], "remindi_list");
                 json!({"content":[],"structuredContent":{"ok":true,"data":{"items":reminders,"next_cursor":null}}})
@@ -60,6 +63,34 @@ fn fixture(listener: TcpListener, reminders: Value) {
             break;
         }
     }
+}
+
+#[test]
+fn stale_version_is_a_definite_conflict() {
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    let url = format!("http://{}/mcp", listener.local_addr().unwrap());
+    let server = thread::spawn(move || fixture(listener, Value::Null));
+    let mut child = Command::new(env!("CARGO_BIN_EXE_remindi-codex"))
+        .arg("schedule")
+        .env("REMINDI_URL", url)
+        .env_remove("REMINDI_API_TOKEN")
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .spawn()
+        .unwrap();
+    write!(
+        child.stdin.take().unwrap(),
+        "{}",
+        json!({"name":"remindi_cancel","arguments":{"remindi_id":"fixture","expected_version":1}})
+    )
+    .unwrap();
+    let output = child.wait_with_output().unwrap();
+    server.join().unwrap();
+    assert!(output.status.success());
+    assert_eq!(
+        serde_json::from_slice::<Value>(&output.stdout).unwrap(),
+        json!({"error":"version_conflict"})
+    );
 }
 
 #[test]
