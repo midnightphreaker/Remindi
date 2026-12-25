@@ -16,6 +16,8 @@ OpenCode V2 can also use the optional [delivery bridge](#opencode-v2-delivery-br
 to receive scheduled reminders in its session through client-side polling.
 Pi has a native [Remindi extension](integrations/pi/README.md) with the same
 client-polling approach and current-session delivery.
+The [Codex adapter](integrations/codex/README.md) checks for due reminders
+when you submit a prompt and offers idle polling for resumed threads.
 
 Both surfaces require private credentials. The MCP bearer token and WebUI
 username/password are deliberately separate.
@@ -69,9 +71,10 @@ Its version 1 feature set includes:
 - hardened single-container deployment with a read-only root filesystem.
 
 The repository also includes optional reminder-delivery integrations for
-[OpenCode V2](integrations/opencode/README.md) and
-[Pi](integrations/pi/README.md). Both poll MCP without an LLM call; neither
-acknowledges reminders or starts an idle model turn.
+[OpenCode V2](integrations/opencode/README.md),
+[Pi](integrations/pi/README.md), and [Codex](integrations/codex/README.md).
+All three poll MCP without an LLM call. Delivery leaves acknowledgement to
+the agent and never starts an idle model turn.
 
 Remindi intentionally does **not** provide:
 
@@ -265,6 +268,22 @@ Codex CLI and the IDE extension share this configuration. Check it with
 variable **name**, not the token and not interpolation syntax.
 
 See the [official Codex MCP documentation](https://developers.openai.com/codex/mcp/).
+
+#### Optional Codex reminder delivery
+
+The [Codex adapter](integrations/codex/README.md) runs independently of
+[Todoer](https://git.phrk.org/pub/todoer). Build it in `integrations/codex`
+with `cargo build --locked --release`, put `remindi-codex` on PATH, and set
+`REMINDI_URL`, `REMINDI_PROJECT_ID` and `REMINDI_PROJECT_ROOT`. For an
+authenticated endpoint, the adapter reads `REMINDI_API_TOKEN` from the
+environment. The MCP configuration above uses its own token variable name.
+
+Merge the adapter's `UserPromptSubmit` hook into your Codex hooks. It checks
+the current thread and adds due notices to the next prompt you submit. To
+poll during an idle session, set `REMINDI_SESSION_ID` to the thread to
+resume and run `sh integrations/codex/codex-with-remindi` from the repository
+root. The launcher prints a count when new notices become due. It stops the
+poller when Codex exits.
 
 ### Claude Code
 
