@@ -311,5 +311,5 @@ async fn supported_version_one_restore_is_forward_migrated_and_revalidated() {
         .fetch_one(connection.as_mut())
         .await
         .expect("version");
-    assert_eq!(version, 2);
+    assert_eq!(version, 3);
 }

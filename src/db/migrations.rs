@@ -23,6 +23,11 @@ const MIGRATIONS: &[Migration] = &[
         name: "admin_webui",
         sql: include_str!("../../migrations/0002_admin_webui.sql"),
     },
+    Migration {
+        version: 3,
+        name: "projects",
+        sql: include_str!("../../migrations/0003_projects.sql"),
+    },
 ];
 
 const RUNTIME_DEFAULTS: &[(&str, &str)] = &[

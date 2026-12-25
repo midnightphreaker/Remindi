@@ -18,13 +18,13 @@
       <span>{{TITLE}}</span>
     </a>
     <nav aria-label="Primary">
-      <a href="?view=dashboard" data-nav="dashboard" aria-current="page">Dashboard</a>
-      <a href="?view=items" data-nav="items">Remindi items</a>
-      <a href="?view=adapters" data-nav="adapters">Adapters</a>
-      <a href="?view=settings" data-nav="settings">Settings</a>
-      <a href="?view=workloads" data-nav="workloads">Workloads</a>
-      <a href="?view=backups" data-nav="backups">Backups</a>
-      <a href="?view=audit" data-nav="audit">Audit</a>
+      <a href="?view=dashboard" data-nav="dashboard" aria-current="page"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M3 3h7v7H3z M14 3h7v7h-7z M3 14h7v7H3z M14 14h7v7h-7z"/></svg>Dashboard</a>
+      <a href="?view=items" data-nav="items"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M5 16h14l-2-3V9a5 5 0 0 0-10 0v4z M10 20h4"/></svg>Reminders</a>
+      <a href="?view=adapters" data-nav="adapters"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M8 3v5m8-5v5M5 8h14v3a7 7 0 0 1-14 0zM12 18v3"/></svg>Adapters</a>
+      <a href="?view=settings" data-nav="settings"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M3 7h5m4 0h9M3 17h9m4 0h5M8 5h4v4H8zM12 15h4v4h-4z"/></svg>Settings</a>
+      <a href="?view=workloads" data-nav="workloads"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M2 12h5l3-8 4 16 3-8h5"/></svg>Workloads</a>
+      <a href="?view=backups" data-nav="backups"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M4 4h16v5H4zM5 9v11h14V9M10 13h4"/></svg>Backups</a>
+      <a href="?view=audit" data-nav="audit"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M6 3h12v18H6zM9 8h6m-6 4h6m-6 4h3"/></svg>Audit</a>
     </nav>
     <button id="logout-button" class="button quiet" type="button">Sign out</button>
   </header>
@@ -32,22 +32,29 @@
   <main id="main-content" tabindex="-1">
     <div id="status" class="status" aria-live="polite" aria-atomic="true"></div>
 
+    <div id="project-bar" hidden>
+      <label for="project-picker">Project</label>
+      <select id="project-picker" disabled><option value="">All projects</option></select>
+      <button class="button quiet" data-manage="create_project">+ Create project</button>
+      <button class="button quiet" data-manage="delete_project" disabled>Delete project</button>
+    </div>
+
     <section id="dashboard-view" aria-labelledby="dashboard-title">
       <div class="heading-row">
         <div>
-          <p class="eyebrow">Owner control plane</p>
-          <h1 id="dashboard-title">What needs your attention</h1>
+          <p class="eyebrow">Overview</p>
+          <h1 id="dashboard-title">Dashboard</h1>
         </div>
         <div class="button-row">
           <button class="button" type="button" data-action="check">Check now</button>
-          <button class="button primary" type="button" data-action="add">Add Remindi item</button>
+          <button class="button primary" type="button" data-action="add">+ New reminder</button>
         </div>
       </div>
       <div id="summary" class="summary-grid" aria-label="Remindi item summary"></div>
       <section class="panel" aria-labelledby="attention-title">
         <div class="panel-heading">
           <div>
-            <p class="eyebrow">Ready queue</p>
+            <p class="eyebrow">Attention</p>
             <h2 id="attention-title">Due and overdue</h2>
           </div>
           <a href="?view=items&amp;state=due,overdue">View all</a>
@@ -59,10 +66,10 @@
     <section id="items-view" aria-labelledby="items-title" hidden>
       <div class="heading-row">
         <div>
-          <p class="eyebrow">Remindi</p>
-          <h1 id="items-title">Items</h1>
+          <p class="eyebrow">Workspace</p>
+          <h1 id="items-title">Reminders</h1>
         </div>
-        <button class="button primary" type="button" data-action="add">Add item</button>
+        <button class="button primary" type="button" data-action="add">+ New reminder</button>
       </div>
       <form id="filters" class="panel filter-grid">
         <div class="field">
@@ -73,24 +80,44 @@
           <label for="filter-state">State</label>
           <select id="filter-state" name="state">
             <option value="">All states</option>
-            <option>scheduled</option><option>due</option><option>overdue</option>
+            <option value="due,overdue">Due and overdue</option><option>scheduled</option><option>due</option><option>overdue</option>
             <option>snoozed</option><option>completed</option><option>cancelled</option>
           </select>
         </div>
-        <div class="field">
-          <label for="filter-project">Project</label>
-          <input id="filter-project" name="project_id" placeholder="Any project">
-        </div>
+
         <button class="button" type="submit">Apply filters</button>
         <button class="button quiet" id="clear-filters" type="button">Clear</button>
       </form>
+      <div class="selection" role="group" aria-label="Bulk actions">
+        <label><input type="checkbox" id="select-all" disabled> Select all</label>
+        <span id="selection-count" aria-live="polite"></span>
+        <button class="button" data-manage="reset" disabled>Reset all</button>
+        <button class="button danger" data-manage="delete" disabled>Delete all</button>
+      </div>
       <div id="item-list" class="panel table-shell" aria-live="polite"></div>
       <div class="pagination">
+        <span id="page-count"></span>
         <button id="previous-page" class="button quiet" type="button" disabled>Previous</button>
         <button id="next-page" class="button quiet" type="button">Next</button>
       </div>
+      <footer class="cleanup"><button class="button quiet" data-manage="remove_all" disabled>Remove all entries</button></footer>
     </section>
 
+    <dialog id="manage-dialog" aria-labelledby="manage-title" aria-describedby="manage-description">
+      <form id="manage-form">
+        <h2 id="manage-title"></h2>
+        <p id="manage-description"></p>
+        <div class="field" id="manage-field">
+          <label id="manage-label" for="manage-input"></label>
+          <input id="manage-input" maxlength="512" autocomplete="off">
+        </div>
+        <p class="inline-error" id="manage-error" role="alert" hidden></p>
+        <div class="dialog-actions">
+          <button class="button quiet" type="button" id="manage-cancel" autofocus>Cancel</button>
+          <button class="button" id="manage-confirm">Confirm</button>
+        </div>
+      </form>
+    </dialog>
     <section id="detail-view" aria-labelledby="detail-title" hidden>
       <button id="detail-back" class="back-link" type="button">← Back to items</button>
       <div id="detail-content"></div>

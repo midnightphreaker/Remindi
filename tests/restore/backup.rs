@@ -72,7 +72,7 @@ async fn backup_creation_download_and_manifest_are_verified_and_protected() {
         .expect("explicit verification");
 
     assert_eq!(downloaded.sha256, digest(&path));
-    assert_eq!(downloaded.schema_version, 2);
+    assert_eq!(downloaded.schema_version, 3);
     assert!(
         fs::metadata(path.with_extension("sqlite3.json"))
             .expect("manifest metadata")
@@ -351,7 +351,7 @@ async fn upload_rejects_unsupported_schema_and_configured_owner_mismatch() {
         .execute(&mut connection)
         .await
         .expect("owner row removed");
-    sqlx::query("UPDATE schema_migrations SET version = 99 WHERE version = 2")
+    sqlx::query("UPDATE schema_migrations SET version = 99 WHERE version = 3")
         .execute(&mut connection)
         .await
         .expect("unsupported schema marker");

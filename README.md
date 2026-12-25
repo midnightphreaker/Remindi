@@ -1055,6 +1055,27 @@ The embedded WebUI uses vanilla HTML, CSS, and JavaScript and calls the
 same-process JSON API. It manages items, settings, adapters, workloads, audit
 events, backups, and restore.
 
+### Managing projects and reminders
+
+Choose a project on Dashboard or Reminders to scope counts, search and new
+reminders. Create project saves an empty project. Existing projects appear
+automatically after the schema 3 migration, and MCP additions register their
+project on first use.
+
+- **Select all** selects every match across pages. Changing filters clears
+  the selection. With nothing checked, **Reset all** and **Delete all** apply
+  to every match. The confirmation shows the scope and count.
+- **Reset** restarts the saved trigger at occurrence one. Relative delays
+  start now. Absolute dates and interval anchors stay fixed, so a reminder
+  can be due immediately. Completed reminders get a new ID linked to the
+  previous run to preserve completion evidence.
+- **Delete project** requires typing the project name. It removes that project
+  and all its reminders even when a search hides some of them.
+- **Remove all entries** requires typing `REMOVE ALL`. It clears reminders
+  across all projects and keeps empty projects, settings and backups.
+- Removal stops delivery and hides entries from lists. History and evidence
+  remain available by ID. A conflict rolls back the entire batch.
+
 ### Authentication modes
 
 | Configuration | Behavior |
@@ -1081,6 +1102,7 @@ These are application routes before a reverse-proxy prefix:
 | WebUI | `GET /`, `/assets/app.css`, `/assets/custom.css`, `/assets/app.js`, `/assets/logo`, `/assets/favicon` |
 | Session | `GET /api/v1/session`; `POST /api/v1/auth/login`, `/reauthenticate`, `/logout` |
 | Items | `GET,POST /api/v1/remindi`; `POST /api/v1/remindi/check`; `GET,PATCH /api/v1/remindi/{id}`; `POST .../{id}/complete`, `/snooze`, `/cancel`; `GET .../{id}/history` |
+| Projects and bulk actions | GET /api/v1/projects, POST /api/v1/remindi/bulk |
 | Settings/adapters | `GET /api/v1/settings/bootstrap`, `/settings`, `/adapters`; `PATCH /settings/{key}`, `/adapters/{name}` |
 | Workloads/audit | `GET /api/v1/workloads`, `/admin-events`; `POST /workloads/{component}/{action}` |
 | Backups | `GET,POST /api/v1/backups`; `POST /backups/upload`, `/{id}/verify`, `/{id}/restore`; `GET /{id}/download` |

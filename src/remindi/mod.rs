@@ -5,6 +5,7 @@ mod model;
 mod recurrence;
 mod repository;
 mod service;
+pub(crate) use service::ManagementRequest;
 mod state_machine;
 
 pub use evidence::{EvidenceInput, EvidenceSource, ValidatedEvidence};

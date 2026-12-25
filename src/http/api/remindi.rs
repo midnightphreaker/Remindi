@@ -22,6 +22,8 @@ use super::{WebApiState, actor, authorize_mutation, service_error, success};
 pub fn router() -> Router<WebApiState> {
     Router::new()
         .route("/remindi", get(list).post(add))
+        .route("/projects", get(projects))
+        .route("/remindi/bulk", post(manage))
         .route("/remindi/check", post(check))
         .route("/remindi/{id}", get(detail).patch(update))
         .route("/remindi/{id}/complete", post(complete))
@@ -616,4 +618,29 @@ where
         .into_iter()
         .map(|value| value.parse().map_err(|_| ()))
         .collect()
+}
+
+async fn projects(State(state): State<WebApiState>, headers: HeaderMap) -> Response {
+    if let Err(response) = actor(&state, &headers) {
+        return *response;
+    }
+    match state.service().projects().await {
+        Ok(result) => success(&headers, result),
+        Err(error) => service_error(&headers, error),
+    }
+}
+
+async fn manage(
+    State(state): State<WebApiState>,
+    headers: HeaderMap,
+    Json(body): Json<domain::ManagementRequest>,
+) -> Response {
+    let actor = match authorize_mutation(&state, &headers, &Method::POST) {
+        Ok(actor) => actor,
+        Err(response) => return *response,
+    };
+    match state.service().manage(&actor, body).await {
+        Ok(count) => success(&headers, json!({"count":count})),
+        Err(error) => service_error(&headers, error),
+    }
 }
