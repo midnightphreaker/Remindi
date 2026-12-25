@@ -1,0 +1,9 @@
+#!/bin/sh
+set -eu
+: "${REMINDI_SESSION_ID:?Set the exact Codex thread ID to resume}"
+: "${REMINDI_PROJECT_ROOT:?Set the absolute project root}"
+cd "$REMINDI_PROJECT_ROOT"
+remindi-codex poll "$REMINDI_SESSION_ID" &
+worker=$!
+trap 'kill "$worker" 2>/dev/null || :; wait "$worker" 2>/dev/null || :' EXIT
+codex resume "$REMINDI_SESSION_ID"
