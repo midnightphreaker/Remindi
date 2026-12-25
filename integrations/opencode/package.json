@@ -4,10 +4,21 @@
   "private": true,
   "type": "module",
   "exports": "./index.js",
-  "scripts": { "test": "node --test", "check": "node --check index.js && node --check bridge.js && node --check adapter.js" },
-  "engines": { "node": ">=22" },
+  "scripts": {
+    "test": "node --test",
+    "check": "node --check index.js && node --check bridge.js && node --check adapter.js"
+  },
+  "engines": {
+    "node": ">=22"
+  },
   "dependencies": {
-    "@modelcontextprotocol/sdk": "1.32.2",
-    "@opencode/plugin": "2.0.3"
+    "@modelcontextprotocol/sdk": "1.32.3",
+    "@opencode/plugin": "2.6.7",
+    "node-domexception": "file:./native-domexception"
+  },
+  "overrides": {
+    "glob": "15.0.12",
+    "minimatch": "11.0.23",
+    "tar": "8.2.1"
   }
 }
