@@ -58,7 +58,11 @@ Use one plugin instance per project to avoid competing deliveries.
 
 `npm test` runs focused automated tests; `npm run check` checks JavaScript syntax.
 SDK dependencies are pinned in `package-lock.json`. The entry uses
-`Plugin.define` from `@opencode/plugin` 2.0.3 and the MCP SDK 1.32.2.
+`Plugin.define` from `@opencode/plugin` 2.6.7 and the MCP SDK 1.32.3.
+The npm overrides pin patched versions of `glob`, `minimatch` and `tar`.
+The local `native-domexception` package supplies Node's built-in `DOMException`
+to `fetch-blob` in place of the deprecated polyfill.
+
 Unit tests do not enable the plugin. On 2026-10-26, the local integration was
 enabled for `/Workspace/AGENTS` on OpenCode 2.1.2 and a real test reminder plus
 the recurring scope guard reached the intended session. The service reported
