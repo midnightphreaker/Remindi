@@ -29,11 +29,16 @@ pub async fn call(name: &str, args: Value) -> Result<Value, String> {
             .structured_content
             .ok_or("missing structured response")?;
         if response["ok"] != true || result.is_error == Some(true) {
-            return Err(if response["error"]["code"] == "version_conflict" {
-                "version_conflict"
-            } else {
-                "request rejected"
-            });
+            return Err(
+                if response["error"]["code"]
+                    .as_str()
+                    .is_some_and(|code| code.eq_ignore_ascii_case("VERSION_CONFLICT"))
+                {
+                    "version_conflict"
+                } else {
+                    "request rejected"
+                },
+            );
         }
         Ok(response["data"].clone())
     })
@@ -59,7 +64,7 @@ pub async fn poll(target: &Target) -> Result<Scan, String> {
                 .iter()
                 .cloned(),
         );
-        match &page["next_cursor"] {
+        match page.get("next_cursor").ok_or("missing next cursor")? {
             Value::Null => break,
             Value::String(next) if seen.insert(next.clone()) => cursor = Some(next.clone()),
             _ => return Err("invalid or repeated cursor".into()),
