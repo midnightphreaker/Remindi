@@ -50,7 +50,12 @@ fn fixture(listener: TcpListener, reminders: Value) {
             }
             "tools/call" => {
                 assert_eq!(request["params"]["name"], "remindi_list");
-                json!({"content":[],"structuredContent":{"ok":true,"data":{"items":reminders,"next_cursor":null}}})
+                let data = if reminders.is_null() {
+                    json!({"items":[]})
+                } else {
+                    json!({"items":reminders,"next_cursor":null})
+                };
+                json!({"content":[],"structuredContent":{"ok":true,"data":data}})
             }
             _ => {
                 write!(stream,"HTTP/1.1 405 Method Not Allowed\r\nContent-Length: 0\r\nConnection: close\r\n\r\n").unwrap();
@@ -63,6 +68,34 @@ fn fixture(listener: TcpListener, reminders: Value) {
             break;
         }
     }
+}
+
+#[test]
+fn missing_cursor_cannot_clear_a_due_snapshot() {
+    let dir = tempfile::tempdir().unwrap();
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    let url = format!("http://{}/mcp", listener.local_addr().unwrap());
+    let server = thread::spawn(move || fixture(listener, Value::Null));
+    let mut child = Command::new(env!("CARGO_BIN_EXE_remindi-codex"))
+        .arg("prompt")
+        .env("REMINDI_URL", url)
+        .env("REMINDI_PROJECT_ID", "fixture")
+        .env("REMINDI_PROJECT_ROOT", dir.path())
+        .env("XDG_DATA_HOME", dir.path())
+        .env_remove("REMINDI_API_TOKEN")
+        .stdin(Stdio::piped())
+        .spawn()
+        .unwrap();
+    write!(
+        child.stdin.take().unwrap(),
+        "{}",
+        json!({"session_id":"abc","cwd":dir.path()})
+    )
+    .unwrap();
+    let result = child.wait().unwrap();
+    server.join().unwrap();
+    assert!(!result.success());
+    assert!(!dir.path().join("remindi-codex/inbox.db").exists());
 }
 
 #[test]
