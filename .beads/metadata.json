@@ -1,0 +1,7 @@
+{
+  "database": "dolt",
+  "backend": "dolt",
+  "dolt_mode": "embedded",
+  "dolt_database": "remindi",
+  "project_id": "1f392eb3-8406-4a80-b5ab-9be99d6874cd"
+}
