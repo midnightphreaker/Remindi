@@ -20,29 +20,40 @@
     <nav aria-label="Primary">
       <a href="?view=dashboard" data-nav="dashboard" aria-current="page"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M3 3h7v7H3z M14 3h7v7h-7z M3 14h7v7H3z M14 14h7v7h-7z"/></svg>Dashboard</a>
       <a href="?view=items" data-nav="items"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M5 16h14l-2-3V9a5 5 0 0 0-10 0v4z M10 20h4"/></svg>Reminders</a>
+      <a href="?view=projects" data-nav="projects"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M3 5h7l2 3h9v12H3z"/></svg>Projects</a>
+      <details class="more"><summary>More</summary><div class="menu">
       <a href="?view=adapters" data-nav="adapters"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M8 3v5m8-5v5M5 8h14v3a7 7 0 0 1-14 0zM12 18v3"/></svg>Adapters</a>
       <a href="?view=settings" data-nav="settings"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M3 7h5m4 0h9M3 17h9m4 0h5M8 5h4v4H8zM12 15h4v4h-4z"/></svg>Settings</a>
       <a href="?view=workloads" data-nav="workloads"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M2 12h5l3-8 4 16 3-8h5"/></svg>Workloads</a>
       <a href="?view=backups" data-nav="backups"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M4 4h16v5H4zM5 9v11h14V9M10 13h4"/></svg>Backups</a>
       <a href="?view=audit" data-nav="audit"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M6 3h12v18H6zM9 8h6m-6 4h6m-6 4h3"/></svg>Audit</a>
+      </div></details>
     </nav>
     <button id="logout-button" class="button quiet" type="button">Sign out</button>
   </header>
-
   <main id="main-content" tabindex="-1">
     <div id="status" class="status" aria-live="polite" aria-atomic="true"></div>
-
     <div id="project-bar" hidden>
       <label for="project-picker">Project</label>
       <select id="project-picker" disabled><option value="">All projects</option></select>
-      <button class="button quiet" data-manage="create_project">+ Create project</button>
+      <a href="?view=projects">Manage projects</a>
       <button class="button quiet" data-manage="delete_project" disabled>Delete project</button>
     </div>
-
+    <section id="projects-view" aria-labelledby="projects-title" hidden>
+      <div class="heading-row">
+        <h1 id="projects-title">Projects</h1>
+        <button class="button primary" data-manage="create_project">+ Create project</button>
+      </div>
+      <div class="project-tools">
+        <input type="search" id="project-search" placeholder="Search projects…" aria-label="Search projects">
+        <button class="button quiet" data-manage="delete_all_projects" disabled>Delete all projects</button>
+      </div>
+      <p id="project-count" class="meta" aria-live="polite"></p>
+      <div id="project-list" class="panel"></div>
+    </section>
     <section id="dashboard-view" aria-labelledby="dashboard-title">
       <div class="heading-row">
         <div>
-          <p class="eyebrow">Overview</p>
           <h1 id="dashboard-title">Dashboard</h1>
         </div>
         <div class="button-row">
@@ -54,7 +65,6 @@
       <section class="panel" aria-labelledby="attention-title">
         <div class="panel-heading">
           <div>
-            <p class="eyebrow">Attention</p>
             <h2 id="attention-title">Due and overdue</h2>
           </div>
           <a href="?view=items&amp;state=due,overdue">View all</a>
@@ -62,11 +72,9 @@
         <div id="attention-list"></div>
       </section>
     </section>
-
     <section id="items-view" aria-labelledby="items-title" hidden>
       <div class="heading-row">
         <div>
-          <p class="eyebrow">Workspace</p>
           <h1 id="items-title">Reminders</h1>
         </div>
         <button class="button primary" type="button" data-action="add">+ New reminder</button>
@@ -84,7 +92,6 @@
             <option>snoozed</option><option>completed</option><option>cancelled</option>
           </select>
         </div>
-
         <button class="button" type="submit">Apply filters</button>
         <button class="button quiet" id="clear-filters" type="button">Clear</button>
       </form>
@@ -102,7 +109,6 @@
       </div>
       <footer class="cleanup"><button class="button quiet" data-manage="remove_all" disabled>Remove all entries</button></footer>
     </section>
-
     <dialog id="manage-dialog" aria-labelledby="manage-title" aria-describedby="manage-description">
       <form id="manage-form">
         <h2 id="manage-title"></h2>
@@ -122,7 +128,6 @@
       <button id="detail-back" class="back-link" type="button">← Back to items</button>
       <div id="detail-content"></div>
     </section>
-
     <section id="adapters-view" aria-labelledby="adapters-title" hidden>
       <div class="heading-row">
         <div><p class="eyebrow">Condition evaluation</p><h1 id="adapters-title">Adapters</h1></div>
@@ -130,7 +135,6 @@
       <p class="muted">Configure only the four built-in adapters and their allowlisted aliases.</p>
       <div id="adapter-list" class="admin-grid" aria-live="polite"></div>
     </section>
-
     <section id="settings-view" aria-labelledby="settings-title" hidden>
       <div class="heading-row">
         <div><p class="eyebrow">Safe runtime configuration</p><h1 id="settings-title">Settings</h1></div>
@@ -144,7 +148,6 @@
         <div id="bootstrap-settings" class="table-shell" aria-live="polite"></div>
       </section>
     </section>
-
     <section id="workloads-view" aria-labelledby="workloads-title" hidden>
       <div class="heading-row">
         <div><p class="eyebrow">In-process lifecycle</p><h1 id="workloads-title">Workloads</h1></div>
@@ -152,7 +155,6 @@
       <p class="muted">Lifecycle actions affect MCP and scheduler only. This control plane remains available.</p>
       <div id="workload-list" class="admin-grid" aria-live="polite"></div>
     </section>
-
     <section id="backups-view" aria-labelledby="backups-title" hidden>
       <div class="heading-row">
         <div><p class="eyebrow">Verified recovery points</p><h1 id="backups-title">Backups</h1></div>
@@ -168,7 +170,6 @@
       </form>
       <div id="backup-list" class="panel table-shell" aria-live="polite"></div>
     </section>
-
     <section id="audit-view" aria-labelledby="audit-title" hidden>
       <div class="heading-row">
         <div><p class="eyebrow">Immutable administrative history</p><h1 id="audit-title">Administrative audit</h1></div>
@@ -176,7 +177,6 @@
       <div id="admin-events" class="panel table-shell" aria-live="polite"></div>
     </section>
   </main>
-
   <dialog id="login-dialog" aria-labelledby="login-title">
     <form id="login-form" method="dialog" novalidate>
       <img src="assets/logo" alt="" class="dialog-logo" width="148" height="40">
@@ -195,7 +195,6 @@
       <button class="button primary full" type="submit">Sign in</button>
     </form>
   </dialog>
-
   <dialog id="operation-dialog" aria-labelledby="operation-title">
     <form id="operation-form" method="dialog" novalidate>
       <div class="dialog-heading">
@@ -211,7 +210,6 @@
       </div>
     </form>
   </dialog>
-
   <dialog id="restore-dialog" aria-labelledby="restore-title">
     <form id="restore-form" method="dialog" novalidate>
       <div class="dialog-heading">
@@ -235,7 +233,6 @@
       </div>
     </form>
   </dialog>
-
   <dialog id="conflict-dialog" aria-labelledby="conflict-title">
     <form method="dialog">
       <h2 id="conflict-title">This item changed</h2>

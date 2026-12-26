@@ -28,6 +28,42 @@ pub fn router(assets: Arc<WebUiAssets>) -> Router {
         .route("/assets/app.js", get(app_js))
         .route("/assets/logo", get(logo))
         .route("/assets/favicon", get(favicon))
+        .route(
+            "/assets/inter.woff2",
+            get(|| async {
+                (
+                    [(header::CONTENT_TYPE, "font/woff2")],
+                    include_bytes!("static/inter.woff2").as_slice(),
+                )
+            }),
+        )
+        .route(
+            "/assets/terminess.woff2",
+            get(|| async {
+                (
+                    [(header::CONTENT_TYPE, "font/woff2")],
+                    include_bytes!("static/terminess.woff2").as_slice(),
+                )
+            }),
+        )
+        .route(
+            "/assets/Inter-LICENSE.txt",
+            get(|| async {
+                (
+                    [(header::CONTENT_TYPE, "text/plain; charset=utf-8")],
+                    include_bytes!("static/Inter-LICENSE.txt").as_slice(),
+                )
+            }),
+        )
+        .route(
+            "/assets/Terminess-LICENSE.txt",
+            get(|| async {
+                (
+                    [(header::CONTENT_TYPE, "text/plain; charset=utf-8")],
+                    include_bytes!("static/Terminess-LICENSE.txt").as_slice(),
+                )
+            }),
+        )
         .with_state(assets)
 }
 
