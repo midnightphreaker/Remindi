@@ -12,16 +12,16 @@
 }
 :root {
   color-scheme: dark;
-  --text: #f1f4fc;
-  --muted: #b1bbcb;
-  --subtle: #a8b3c7;
-  --accent: #bdd6ff;
-  --accent-2: #a4c9ff;
-  --warning: #fbd49a;
-  --danger: #ffa7b0;
-  --panel: #171b25;
-  --panel-2: #252c39;
-  --line: #d3e0ff21;
+  --text: #f4f4f4;
+  --muted: #bababa;
+  --subtle: #aaa;
+  --accent: #eee;
+  --accent-2: #ddd;
+  --warning: #ddd;
+  --danger: #fff;
+  --panel: #111;
+  --panel-2: #222;
+  --line: #ffffff17;
   --shadow: 0 18px 55px #0005;
   --mono: "Terminess Mono", monospace;
   --width: min(72rem, 100% - clamp(2rem, 8vw, 7rem));
@@ -41,8 +41,15 @@ body {
     400 0.9rem/1.55 Inter,
     sans-serif;
   background:
-    radial-gradient(ellipse at 10% 5%, #23324a99, transparent 48%),
-    radial-gradient(ellipse at 95% 80%, #25203966, transparent 45%), #090c12;
+    radial-gradient(ellipse at 19% -12%, #ffffff17, transparent 52%),
+    radial-gradient(ellipse at 95% 85%, #ffffff08, transparent 46%),
+    repeating-linear-gradient(
+      125deg,
+      transparent 0 14px,
+      #ffffff09 14px 15px,
+      transparent 15px 16px
+    ),
+    #030303;
   background-attachment: fixed;
 }
 a {
@@ -153,7 +160,7 @@ nav > a[aria-current]::after {
   inset: auto 0 0;
   height: 2px;
   background: var(--accent);
-  box-shadow: 0 0 10px #93ccff80;
+  box-shadow: 0 0 10px #cacaca80;
 }
 nav svg {
   width: 1.05rem;
@@ -187,7 +194,7 @@ summary::after {
   position: absolute;
   right: 0;
   top: 100%;
-  background: #191f2b;
+  background: #212121;
   box-shadow: var(--shadow);
   padding: 0.4rem;
   border: 1px solid var(--line);
@@ -324,25 +331,51 @@ dd:first-of-type {
 [data-manage="delete_project"] {
   margin-left: auto;
 }
-/* A directional rim and a faint grain sit above a progressively darker pane. */
+/* The substrate remains visible through the pane. The reflected light
+   follows its own curvature and falls off along the two unlit edges. */
 .panel,
 .summary-card,
 dialog {
   position: relative;
   isolation: isolate;
+  border: 0;
   border-radius: 1.1rem;
-  border: 1px solid transparent;
   background:
-    radial-gradient(ellipse at 0% 0%, #b6e2ff12, transparent 35%) padding-box,
-    linear-gradient(125deg, #283548ed, #171d29fa 45%, #10131cf5) padding-box,
-    linear-gradient(134deg, #d6eeff9c, #b4d7ff30 27%, #ffffff09 72%, #97b4ed2e)
-      border-box;
+    radial-gradient(ellipse at top left, #ffffff0e, transparent 47%),
+    linear-gradient(126deg, #ffffff09, #ffffff03 42%, #00000038 90%), #10101042;
+  backdrop-filter: blur(2px);
   box-shadow:
-    inset 1px 1px 1px #fff1,
-    inset 0 -6px 20px #03071221,
-    0 10px 28px #0002,
-    -3px -3px 18px #80b8ff0d;
-  backdrop-filter: blur(16px);
+    inset 1px 1px 1px #ffffff12,
+    inset -1px -1px 1px #ffffff08,
+    inset 0 -6px 16px #0003,
+    0 10px 30px #0006;
+}
+.panel::after,
+.summary-card::after,
+dialog::after,
+tr::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  pointer-events: none;
+  padding: 1.4px;
+  background:
+    radial-gradient(ellipse 74px 32px at 34px 0, #ffffffe0, transparent),
+    radial-gradient(ellipse 22px 78px at 0 34px, #ffffff80, transparent),
+    radial-gradient(
+      ellipse 88px 36px at calc(100% - 22px) 100%,
+      #ffffff52,
+      transparent
+    ),
+    linear-gradient(132deg, #ffffff3b, transparent 35% 73%, #ffffff16);
+  mask:
+    linear-gradient(black 0 0) content-box,
+    linear-gradient(black 0 0);
+  mask-composite: exclude;
+}
+tr::after {
+  content: none;
 }
 .panel::before,
 .summary-card::before,
@@ -353,7 +386,7 @@ dialog::before {
   z-index: -1;
   pointer-events: none;
   border-radius: inherit;
-  opacity: 0.055;
+  opacity: 0.031;
   background: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='154' height='154'%3E%3Cfilter id='g'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.83' numOctaves='3' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23g)'/%3E%3C/svg%3E");
 }
 .panel {
@@ -373,10 +406,10 @@ dialog::before {
   color: var(--text);
 }
 .summary-card:hover {
-  border-color: #a7c8ff70;
+  background-color: #ffffff0a;
 }
 .summary-card span {
-  color: #ccd5e6;
+  color: #d7d7d7;
   text-transform: capitalize;
   font-size: 0.83rem;
 }
@@ -411,7 +444,7 @@ dialog::before {
 .button,
 .icon-button,
 .back-link {
-  border: 1px solid #d2e3ff30;
+  border: 1px solid #e6e6e630;
   background: #ffffff08;
   border-radius: 0.65rem;
   font-size: 0.84rem;
@@ -420,8 +453,8 @@ dialog::before {
   font-weight: 510;
 }
 .button.primary {
-  background: #dae8ff;
-  color: #101726;
+  background: #ebebeb;
+  color: #191919;
   border-color: transparent;
 }
 .button.quiet,
@@ -437,7 +470,7 @@ dialog::before {
 .button:hover:enabled,
 .icon-button:hover,
 .back-link:hover {
-  border-color: #c9defe88;
+  border-color: #e1e1e188;
 }
 .button:disabled {
   opacity: 0.45;
@@ -469,8 +502,8 @@ textarea {
   min-width: 0;
   width: 100%;
   padding: 0.58rem 0.8rem;
-  background: #0b101aaa;
-  border: 1px solid #e1eaff30;
+  background: #111111aa;
+  border: 1px solid #eeeeee30;
   border-radius: 0.6rem;
 }
 option {
@@ -540,7 +573,7 @@ td {
 }
 tbody tr:hover,
 tr.chosen {
-  background: #bdd6ff09;
+  background-color: #ffffff10;
 }
 .pick {
   width: 2.75rem;
@@ -583,15 +616,18 @@ tr.chosen {
 }
 .badge.overdue::before {
   background: var(--danger);
+  border-radius: 1px;
+  transform: rotate(45deg);
 }
 .badge.due::before {
   background: var(--warning);
 }
 .badge.completed::before {
-  background: #91dfc7;
+  background: #bdbdbd;
 }
 .badge.cancelled::before {
-  background: var(--subtle);
+  background: transparent;
+  box-shadow: inset 0 0 0 1px var(--subtle);
 }
 .row-actions {
   gap: 0.35rem;
@@ -611,6 +647,7 @@ tr.chosen {
   color: var(--muted);
 }
 dialog {
+  background-color: #0a0a0ae8;
   color: var(--text);
   padding: 1.6rem;
   width: min(34rem, 100% - 2rem);
@@ -618,7 +655,7 @@ dialog {
   overflow-wrap: anywhere;
 }
 dialog::backdrop {
-  background: #03050aa8;
+  background: #060606a8;
   backdrop-filter: blur(8px);
 }
 dialog p {
@@ -748,6 +785,7 @@ dialog p {
   .button {
     padding: 0.5rem 0.7rem;
   }
+  .table-shell::after,
   .table-shell::before {
     display: none;
   }
@@ -766,6 +804,7 @@ dialog p {
   .table-shell {
     border: 0;
     background: transparent;
+    backdrop-filter: none;
     box-shadow: none;
   }
   table,
@@ -787,11 +826,19 @@ dialog p {
     display: grid;
     gap: 0.8rem;
   }
+  tr::after {
+    content: "";
+  }
   tr {
+    position: relative;
+    isolation: isolate;
     padding: 0.6rem;
-    border: 1px solid var(--line);
-    border-radius: 8px;
-    background: var(--panel);
+    background: linear-gradient(130deg, #ffffff0b, transparent 65%), #1115;
+    backdrop-filter: blur(2px);
+    box-shadow:
+      inset 1px 1px 1px #fff2,
+      inset -1px -1px 1px #ffffff0c;
+    border-radius: 1rem;
   }
   td {
     display: grid;
