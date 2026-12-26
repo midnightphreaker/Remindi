@@ -214,6 +214,7 @@ async function load() {
   hydrateFilters();
   setView(view);
   if (params.get("item")) await showDetail(params.get("item"), false);
+  else if (view === "projects") await loadProjects();
   else if (view === "items") await loadCollection(false);
   else if (view === "adapters") await loadAdapters();
   else if (view === "settings") await loadSettings();
@@ -225,6 +226,7 @@ async function load() {
 
 function setView(view) {
   byId("project-bar").hidden = !["dashboard","items"].includes(view);
+  byId("projects-view").hidden = view !== "projects";
   elements.dashboard.hidden = view !== "dashboard";
   elements.items.hidden = view !== "items";
   elements.detail.hidden = view !== "detail";
@@ -525,7 +527,57 @@ function itemsLink(status = "") {
   return "?" + query;
 }
 
+async function loadProjects() {
+  const token = generation;
+  const list = byId("project-list");
+  const search = byId("project-search");
+  const clear = document.querySelector("[data-manage=delete_all_projects]");
+  clear.disabled = search.disabled = true;
+  list.textContent = "Loading projects…";
+  byId("project-count").textContent = "";
+  try {
+    const names = await api("/projects");
+    if (token !== generation) return;
+    clear.disabled = !names.length;
+    search.disabled = false;
+    search.oninput = () => {
+      const query = search.value.trim().toLocaleLowerCase();
+      const matches = names.filter(name => name.toLocaleLowerCase().includes(query));
+      byId("project-count").textContent = `${matches.length} of ${names.length} projects`;
+      list.replaceChildren(...matches.map(name => {
+        const link = document.createElement("a");
+        link.href = "?" + new URLSearchParams({view:"items", project_id:name});
+        link.textContent = name;
+        const row = document.createElement("div");
+        const remove = document.createElement("button");
+        remove.type = "button";
+        remove.className = "button quiet";
+        remove.textContent = "Delete";
+        remove.setAttribute("aria-label", "Delete project " + name);
+        remove.onclick = () => openManagement("delete_project", name);
+        row.append(link, remove);
+        return row;
+      }));
+      if (!matches.length) list.textContent = names.length ? "No matching projects." : "No projects yet.";
+    };
+    search.oninput();
+  } catch (error) {
+    list.replaceChildren();
+    showPageError(error);
+  }
+}
+
 function bindManagement() {
+  const more = document.querySelector(".more");
+  document.addEventListener("click", event => {
+    if (!more.contains(event.target)) more.open = false;
+  });
+  document.addEventListener("keydown", event => {
+    if (event.key === "Escape" && more.open) {
+      more.open = false;
+      more.querySelector("summary").focus();
+    }
+  });
   picker.onchange = () => navigate({ project_id: picker.value, item: null, q: null, state: null });
   byId("select-all").onchange = (event) => {
     selectedIds.clear();
@@ -668,17 +720,20 @@ async function snapshot(projectId, states) {
   return Array.from(entries.values());
 }
 
-async function openManagement(action) {
+async function openManagement(action, current = project()) {
   const create = action === "create_project",
     drop = action === "delete_project";
+  const purge = action === "delete_all_projects";
+  let projects;
   const global = action === "remove_all",
     reset = action === "reset";
   const matches = state.items.filter((item) => !selectedIds.size || selectedIds.has(item.id));
   let targets = create ? [] : matches;
-  if (global || drop) {
+  if (global || drop || purge) {
     const token = generation;
     try {
-      targets = await snapshot(drop ? project() : "");
+      if (purge) projects = await api("/projects");
+      targets = await snapshot(drop ? current : "");
     } catch (error) {
       return showPageError(error);
     }
@@ -686,7 +741,7 @@ async function openManagement(action) {
     if (global && !targets.length) return announce("All projects are already empty.");
   }
   const count = targets.length;
-  const label = create
+  const label = purge ? "Delete all projects" : create
     ? "Create project"
     : drop
       ? "Delete project"
@@ -699,23 +754,25 @@ async function openManagement(action) {
   const scope = global
     ? "across ALL projects, ignoring filters"
     : drop
-      ? `in “${project()}”, including hidden results`
-      : `${selectedIds.size ? "selected" : "matching the applied filters"} in ${project() || "all projects"}`;
-  const phrase = global ? "REMOVE ALL" : drop ? project() : "";
+      ? `in “${current}”, including hidden results`
+      : `${selectedIds.size ? "selected" : "matching the applied filters"} in ${current || "all projects"}`;
+  const phrase = purge ? "DELETE ALL PROJECTS" : global ? "REMOVE ALL" : drop ? current : "";
   const input = byId("manage-input");
   byId("manage-form").reset();
   input.setCustomValidity("");
   byId("manage-field").hidden = !create && !phrase;
   input.required = create || !!phrase;
   byId("manage-label").textContent = create ? "Project name" : `Type ${phrase} to confirm`;
-  byId("manage-title").textContent = create
+  byId("manage-title").textContent = purge ? "Delete all projects?" : create
     ? label
     : drop
-      ? `Delete “${project()}”?`
+      ? `Delete “${current}”?`
       : global
         ? "Remove all entries?"
         : `${label} ${subject}?`;
-  byId("manage-description").textContent = create
+  byId("manage-description").textContent = purge
+    ? `This deletes all ${projects.length} projects, including empty projects, and removes ${subject}. Search filters do not apply. Audit history is retained. This cannot be undone.`
+    : create
     ? "Create an empty project and switch to it."
     : `${subject} ${scope}. ` +
       (reset
@@ -729,7 +786,8 @@ async function openManagement(action) {
   pending = {
     action,
     phrase,
-    project: project(),
+    projects,
+    project: current,
     items: targets.map(({ id, version }) => ({ id, version })),
     key: crypto.randomUUID(),
   };
@@ -750,21 +808,21 @@ async function submitManagement(event) {
     return;
   }
   const project_id = create ? input.value.trim() : drop ? current : undefined;
-  const body = JSON.stringify({ action, items, project_id, idempotency_key: key });
+  const body = JSON.stringify({ action, items, projects: pending.projects, project_id, idempotency_key: key });
   saving = true;
   byId("manage-cancel").disabled = byId("manage-confirm").disabled = true;
   try {
     const result = await api("/remindi/bulk", { method: "POST", body });
     manageDialog.close();
     announce(
-      create
+      pending.projects ? "All projects deleted." : create
         ? "Project created."
         : drop
           ? "Project deleted."
           : `${result.count} reminders ${action === "reset" ? "reset" : "removed"}.`,
     );
     if (create || drop)
-      navigate({ project_id: create ? project_id : null, state: null, q: null, item: null });
+      navigate({ view: create ? "items" : new URLSearchParams(location.search).get("view"), project_id: create ? project_id : null, state: null, q: null, item: null });
     else await load();
   } catch (error) {
     if (["VERSION_CONFLICT", "INVALID_STATE", "NOT_FOUND"].includes(error.code) && !create) {
@@ -805,19 +863,18 @@ function renderTable(container, items, compact = false) {
     return;
   }
   container.innerHTML = `<table>
-    <thead><tr>${compact ? "" : '<th class="pick">Pick</th>'}<th class="title-cell">Reminder</th><th>State</th><th>Priority</th><th>Next fire</th><th>Actions</th></tr></thead>
+    <thead><tr>${compact ? "" : '<th class="pick" aria-label="Select"></th>'}<th class="title-cell">Reminder</th><th>State</th><th>Priority</th><th>Next fire</th><th>Actions</th></tr></thead>
     <tbody>${items.map((item) => `<tr>
       ${compact ? "" : `<td class="pick" data-label="Select"><input type="checkbox" data-select="${escapeHtml(item.id)}" aria-label="Select ${escapeHtml(item.message)}"></td>`}
       <td class="title-cell" data-label="Item"><button class="back-link item-title" data-action="details" data-id="${escapeHtml(item.id)}">${escapeHtml(item.message)}</button><div class="meta">${escapeHtml(item.project_id || "No project")}${item.task_id ? ` · ${escapeHtml(item.task_id)}` : ""}</div></td>
       <td data-label="State"><span class="badge ${escapeHtml(itemState(item))}">${escapeHtml(itemState(item))}</span></td>
       <td data-label="Priority">${escapeHtml(item.priority ?? 0)}</td>
       <td data-label="Next fire">${escapeHtml(formatDate(item.snooze_until || item.next_fire_at))}</td>
-        <td data-label="Actions">${["completed","cancelled"].includes(itemState(item)) ? `<button class="button quiet" data-action="details" data-id="${escapeHtml(item.id)}">History</button>` : `<div class="row-actions">
-        ${["due","overdue"].includes(itemState(item)) ? `<button class="button" data-action="snooze" data-id="${escapeHtml(item.id)}">Snooze</button>` : ""}
-        <button class="button" data-action="complete" data-id="${escapeHtml(item.id)}">Complete</button>
-        <button class="button quiet" data-action="update" data-id="${escapeHtml(item.id)}">Edit</button>
-        <button class="button danger" data-action="cancel" data-id="${escapeHtml(item.id)}">Cancel</button>
-      </div>`}</td>
+      <td data-label="Actions"><div class="row-actions">
+        ${["completed","cancelled"].includes(itemState(item)) ? "" :
+          `<button class="button quiet" data-action="complete" data-id="${escapeHtml(item.id)}">Complete</button>`}
+        <button class="button quiet" data-action="details" data-id="${escapeHtml(item.id)}" aria-label="Details for ${escapeHtml(item.message)}">Details</button>
+      </div></td>
     </tr>`).join("")}</tbody>
   </table>`;
 }
@@ -831,7 +888,10 @@ async function showDetail(id, push = true) {
     setView("detail");
     elements.detailContent.innerHTML = `
       <div class="heading-row"><div><p class="eyebrow">${escapeHtml(itemState(state.selected))}</p><h1 id="detail-title">${escapeHtml(state.selected.message)}</h1></div>
-        <div class="button-row"><button class="button" data-action="update" data-id="${escapeHtml(id)}">Edit</button><button class="button" data-action="complete" data-id="${escapeHtml(id)}">Complete</button></div></div>
+        <div class="button-row">
+          ${["due","overdue"].includes(itemState(state.selected)) ? `<button class="button" data-action="snooze" data-id="${escapeHtml(id)}">Snooze</button>` : ""}
+          <button class="button danger" data-action="cancel" data-id="${escapeHtml(id)}">Cancel</button>
+          <button class="button" data-action="update" data-id="${escapeHtml(id)}">Edit</button><button class="button" data-action="complete" data-id="${escapeHtml(id)}">Complete</button></div></div>
       <div class="detail-grid">
         <section class="panel"><h2>Details</h2><dl class="detail-list">
           <dt>ID</dt><dd>${escapeHtml(id)}</dd><dt>Project</dt><dd>${escapeHtml(state.selected.project_id || "None")}</dd>

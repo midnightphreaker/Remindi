@@ -9,6 +9,8 @@ pub(crate) struct ManagementRequest {
     project_id: Option<String>,
     #[serde(default)]
     items: Vec<Target>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    projects: Option<Vec<String>>,
 }
 
 #[derive(Deserialize, Serialize, PartialEq, Copy, Clone)]
@@ -16,6 +18,7 @@ pub(crate) struct ManagementRequest {
 enum Action {
     CreateProject,
     DeleteProject,
+    DeleteAllProjects,
     Delete,
     RemoveAll,
     Reset,
@@ -32,11 +35,16 @@ fn sql(error: sqlx::Error) -> ServiceError {
     map_repository(error.into())
 }
 
+const PROJECT_LIST: &str = "SELECT project_id FROM projects WHERE owner_id=? ORDER BY project_id COLLATE NOCASE, project_id";
+
 impl RemindiService {
     pub(crate) async fn projects(&self) -> Result<Vec<String>, ServiceError> {
         let mut connection = self.database.connection().await.map_err(map_database)?;
-        sqlx::query_scalar("SELECT project_id FROM projects WHERE owner_id=? ORDER BY project_id COLLATE NOCASE, project_id")
-            .bind(&self.owner_id).fetch_all(connection.as_mut()).await.map_err(sql)
+        sqlx::query_scalar(PROJECT_LIST)
+            .bind(&self.owner_id)
+            .fetch_all(connection.as_mut())
+            .await
+            .map_err(sql)
     }
 
     pub(crate) async fn manage(
@@ -70,6 +78,19 @@ impl RemindiService {
             .map(|p| required_text(p, 512))
             .transpose()?;
         let action = request.action;
+        if action == Action::DeleteAllProjects {
+            // Empty projects have no reminder versions, so check their names under the same lock.
+            let actual: Vec<String> = sqlx::query_scalar(PROJECT_LIST)
+                .bind(&self.owner_id)
+                .fetch_all(&mut *conn)
+                .await
+                .map_err(sql)?;
+            if actual.is_empty() || request.projects.as_ref() != Some(&actual) {
+                return Err(ServiceError::InvalidState);
+            }
+        } else if request.projects.is_some() {
+            return Err(ServiceError::Validation);
+        }
         match (action, project.as_deref()) {
             (Action::CreateProject, Some(name)) if count == 0 => {
                 let inserted =
@@ -83,7 +104,8 @@ impl RemindiService {
                     return Err(ServiceError::InvalidState);
                 }
             }
-            (Action::DeleteProject, Some(_)) | (Action::RemoveAll, None) => {
+            (Action::DeleteProject, Some(_))
+            | (Action::RemoveAll | Action::DeleteAllProjects, None) => {
                 // A newly arrived reminder must never be swept into an older confirmation.
                 let actual:i64=sqlx::query_scalar("SELECT COUNT(*) FROM remindi WHERE owner_id=? AND removed_at IS NULL AND (? IS NULL OR project_id=?)")
                     .bind(&self.owner_id).bind(&project).bind(&project).fetch_one(&mut *conn).await.map_err(sql)?;
@@ -169,7 +191,13 @@ impl RemindiService {
                 .await?;
             }
         }
-        if action == Action::DeleteProject {
+        if action == Action::DeleteAllProjects {
+            sqlx::query("DELETE FROM projects WHERE owner_id=?")
+                .bind(&self.owner_id)
+                .execute(&mut *conn)
+                .await
+                .map_err(sql)?;
+        } else if action == Action::DeleteProject {
             let result = sqlx::query("DELETE FROM projects WHERE owner_id=? AND project_id=?")
                 .bind(&self.owner_id)
                 .bind(project)

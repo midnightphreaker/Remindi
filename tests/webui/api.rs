@@ -510,3 +510,58 @@ async fn clear_all_refuses_partial_snapshots_and_keeps_projects() {
         json!(["home", "work"])
     );
 }
+
+#[tokio::test]
+async fn delete_all_projects_requires_empty_projects_and_current_reminders() {
+    let app = app().await;
+    let token = csrf(&app).await;
+    let post = async |body| {
+        call(&app, "POST", "/remindi/bulk", Some(&token), Some(body))
+            .await
+            .0
+            .status()
+    };
+    assert_eq!(
+        post(
+            json!({"action":"create_project","project_id":"empty","idempotency_key":"make-empty"})
+        )
+        .await,
+        StatusCode::OK
+    );
+    let added = call(
+        &app,
+        "POST",
+        "/remindi",
+        Some(&token),
+        Some(add_body("add-items", "test")),
+    )
+    .await
+    .1;
+    let id = added["data"]["remindi"]["id"].as_str().unwrap();
+    let mut body = json!({"action":"delete_all_projects","projects":["project-a"],"items":[{"id":id,"version":1}],"idempotency_key":"clear-projects"});
+    assert!(!post(body.clone()).await.is_success());
+    body["projects"] = json!(["empty", "project-a"]);
+    body["items"][0]["version"] = json!(2);
+    assert!(!post(body.clone()).await.is_success());
+    body["items"][0]["version"] = json!(1);
+    for _ in 0..2 {
+        assert_eq!(post(body.clone()).await, StatusCode::OK);
+    }
+    assert_eq!(
+        call(&app, "GET", "/projects", None, None).await.1["data"],
+        json!([])
+    );
+    assert_eq!(
+        call(&app, "GET", "/remindi", None, None).await.1["data"]["items"],
+        json!([])
+    );
+    assert_eq!(
+        call(&app, "GET", &format!("/remindi/{id}/history"), None, None)
+            .await
+            .1["data"]["events"]
+            .as_array()
+            .unwrap()
+            .len(),
+        2
+    );
+}
