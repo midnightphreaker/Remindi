@@ -1,9 +1,7 @@
 <?xml version="1.0" encoding="UTF-8" standalone="no"?>
 <svg
    version="1.0"
-   width="923.247589pt"
-   height="1087.534001pt"
-   viewBox="0 0 923.247589 1087.534001"
+   width="512" height="512" viewBox="-82.143206 0 1087.534001 1087.534001"
    preserveAspectRatio="xMidYMid meet"
    id="svg4"
    sodipodi:docname="phrk-org_icon_white.svg"
@@ -11,7 +9,11 @@
    xmlns:inkscape="http://www.inkscape.org/namespaces/inkscape"
    xmlns:sodipodi="http://sodipodi.sourceforge.net/DTD/sodipodi-0.dtd"
    xmlns="http://www.w3.org/2000/svg"
-   xmlns:svg="http://www.w3.org/2000/svg">
+   xmlns:svg="http://www.w3.org/2000/svg"
+   role="img"
+   aria-labelledby="title desc">
+  <title id="title">PHrK.Org icon for dark backgrounds</title>
+  <desc id="desc">White PHrK.Org icon centered without distortion on a transparent square canvas.</desc>
   <defs
      id="defs4" />
   <sodipodi:namedview
