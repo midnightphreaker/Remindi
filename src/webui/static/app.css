@@ -345,8 +345,6 @@ dialog {
     linear-gradient(126deg, #ffffff09, #ffffff03 42%, #00000038 90%), #10101042;
   backdrop-filter: blur(2px);
   box-shadow:
-    inset 1px 1px 1px #ffffff12,
-    inset -1px -1px 1px #ffffff08,
     inset 0 -6px 16px #0003,
     0 10px 30px #0006;
 }
@@ -359,16 +357,16 @@ tr::after {
   inset: 0;
   border-radius: inherit;
   pointer-events: none;
-  padding: 1.4px;
+  padding: 1px;
+  opacity: 0.75;
   background:
-    radial-gradient(ellipse 74px 32px at 34px 0, #ffffffe0, transparent),
-    radial-gradient(ellipse 22px 78px at 0 34px, #ffffff80, transparent),
+    radial-gradient(ellipse 46px 18px at 24px 0, #ffffffe0, transparent),
+    radial-gradient(ellipse 15px 42px at 0 22px, #ffffff80, transparent),
     radial-gradient(
-      ellipse 88px 36px at calc(100% - 22px) 100%,
+      ellipse 41px 19px at calc(100% - 22px) 100%,
       #ffffff52,
       transparent
-    ),
-    linear-gradient(132deg, #ffffff3b, transparent 35% 73%, #ffffff16);
+    );
   mask:
     linear-gradient(black 0 0) content-box,
     linear-gradient(black 0 0);
@@ -835,9 +833,7 @@ dialog p {
     padding: 0.6rem;
     background: linear-gradient(130deg, #ffffff0b, transparent 65%), #1115;
     backdrop-filter: blur(2px);
-    box-shadow:
-      inset 1px 1px 1px #fff2,
-      inset -1px -1px 1px #ffffff0c;
+    box-shadow: 0 6px 14px #0004;
     border-radius: 1rem;
   }
   td {
